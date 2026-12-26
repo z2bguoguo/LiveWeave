@@ -44,7 +44,7 @@ try {
   console.warn("无法枚举局域网网卡");
 }
 if (!ips.length) ips.push("127.0.0.1");
-const panic = "Ctrl+Alt+F12";
+const panic = "Ctrl+Alt+F9";
 function log(msg) {
   logs.unshift(
     new Date().toLocaleTimeString("zh-CN") + "   " + String(msg).slice(0, 260),
@@ -234,6 +234,7 @@ async function route(req, res) {
         JSON.stringify({
           config,
           ips,
+          keys,
           waves,
           win: process.platform === "win32",
         }),

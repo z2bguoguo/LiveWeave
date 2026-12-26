@@ -13,6 +13,7 @@ export function device(server, emit, log) {
   const peers = new Map(),
     levels = [0, 0],
     timers = [null, null],
+    pulseTimers = [null, null],
     last = [0, 0];
   function send(p, m) {
     if (p?.ws.readyState === 1) p.ws.send(JSON.stringify(m));
@@ -27,7 +28,8 @@ export function device(server, emit, log) {
     send(p, { type, clientId: p.token, targetId: p.id, message });
   }
   function clear(c, zero = true) {
-    clearTimeout(timers[c]);
+    if (zero) clearTimeout(timers[c]);
+    clearInterval(pulseTimers[c]);
     if (!selected) return;
     const { p, s } = selected;
     if (p.ble) {
@@ -78,6 +80,7 @@ export function device(server, emit, log) {
     if (!selected || Date.now() >= until) throw Error("设备未授权或授权已过期");
     const { p, s } = selected,
       c = channel === "B" ? 1 : 0;
+    if (!["A", "B"].includes(channel)) throw Error("无效通道");
     if (action === "清除" || action === "归零")
       return clear(c, action === "归零");
     if (
@@ -104,7 +107,15 @@ export function device(server, emit, log) {
       if (p.v === 4) rpc(p, "device.op", { s, c, t: 0, v, d, im: true });
       else {
         v3(p, "clear-" + (c + 1));
-        v3(p, "pulse-" + channel + ":" + JSON.stringify(v));
+        clearInterval(pulseTimers[c]);
+        const next = () => {
+          if (selected?.p !== p || Date.now() >= until)
+            return clearInterval(pulseTimers[c]);
+          v3(p, "pulse-" + channel + ":" + JSON.stringify(v.splice(0, 10)));
+          if (!v.length) clearInterval(pulseTimers[c]);
+        };
+        pulseTimers[c] = setInterval(next, 1000);
+        next();
       }
       return;
     }

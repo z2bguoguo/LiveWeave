@@ -114,7 +114,7 @@ for (const v of [3, 4])
     await until(() =>
       events.some((e) => e.type === "feedback" && e.value === 2),
     );
-    const op = { action: "增加", value: 99, ms: 1000, channel: "A" };
+    const op = { action: "增加", value: 99, ms: 200, channel: "A" };
     assert.throws(() => dg.command(op));
     dg.arm(dg.status().slots[0].id, 5);
     dg.command(op);
@@ -124,6 +124,53 @@ for (const v of [3, 4])
         v === 4 ? m.data?.data?.v === 5 : m.message === "strength-1+2+5",
       ),
     );
+    dg.command({ ...op, action: "清除" });
+    await until(() => dg.status().levels[0] === 0);
     dg.stop();
     assert.throws(() => dg.command(op));
   });
+test("local BLE bridge requires localhost origin, relays both channels and clears on stop", async (t) => {
+  const server = http.createServer(),
+    dg = device(
+      server,
+      () => {},
+      () => {},
+    );
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const host = "127.0.0.1:" + server.address().port;
+  const forbidden = new WebSocket("ws://" + host + "/ble3", {
+    origin: "http://example.invalid",
+  });
+  await once(forbidden, "error");
+  const ws = new WebSocket("ws://" + host + "/ble3", {
+    origin: "http://" + host,
+  });
+  t.after(() => {
+    dg.stop();
+    ws.terminate();
+    server.close();
+  });
+  const frames = [];
+  ws.on("message", (buf) => {
+    const m = JSON.parse(buf);
+    frames.push(m);
+    ws.send(JSON.stringify({ ack: m.at }));
+  });
+  await once(ws, "open");
+  dg.arm(dg.status().slots[0].id, 3);
+  dg.command({ channel: "B", action: "设置", value: 8, ms: 1000 });
+  dg.command({
+    channel: "B",
+    action: "波形",
+    value: 0,
+    ms: 1000,
+    wave: "BUBBLE",
+  });
+  for (let i = 0; i < 30 && !frames.some((m) => m.levels[1] === 3); i++)
+    await wait(15);
+  assert.ok(frames.some((m) => m.levels[1] === 3 && m.frames[1].length === 8));
+  dg.stop();
+  for (let i = 0; i < 30 && frames.at(-1)?.levels[1]; i++) await wait(15);
+  assert.deepEqual(frames.at(-1).levels, [0, 0]);
+});

@@ -832,7 +832,7 @@ function Connect({ info, live }) {
               : "网页前台可用 · Windows 全局注册状态见日志"}
           </p>
           <p>
-            在蓝图的事件节点中选择快捷键，点击键位框后按组合键。Ctrl+Alt+F12
+            在蓝图的事件节点中选择快捷键，点击键位框后按组合键。Ctrl+Alt+F9
             保留为急停。
           </p>
         </article>
@@ -1084,7 +1084,7 @@ function App({ info }) {
       window.onkeydown = (e) => {
         if (e.repeat) return;
         const key = combo(e);
-        if (key === "Ctrl+Alt+F12") {
+        if (key === "Ctrl+Alt+F9") {
           e.preventDefault();
           api("halt");
           return;
@@ -1219,7 +1219,7 @@ function App({ info }) {
         {demo && <button onClick={() => preview(null)}>模拟预览 ×</button>}
         <span className="grow" />
         {live.logs[0]}
-        <span>急停 Ctrl + Alt + F12</span>
+        <span>急停 Ctrl + Alt + F9</span>
       </div>
       <div hidden id="toast" />
     </>

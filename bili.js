@@ -213,7 +213,7 @@ export function connector(emit, status) {
       ws.addEventListener("close", () => fail("弹幕断开"));
       ws.addEventListener("error", () => fail("连接失败"));
     } catch (err) {
-      await fail("连接失败 " + (err.code || err.message).slice(0, 100));
+      await fail("连接失败 " + String(err.code || err.message).slice(0, 100));
     }
   }
   return { start, stop };

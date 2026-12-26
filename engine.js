@@ -138,10 +138,10 @@ export function validate(c) {
         (!/^(Ctrl\+)?(Alt\+)?(Shift\+)?(F(?:[1-9]|1[0-2])|[A-Z0-9])$/.test(
           n.data.key,
         ) ||
-          n.data.key === "Ctrl+Alt+F12" ||
+          n.data.key === "Ctrl+Alt+F9" ||
           (!n.data.key.includes("+") && !n.data.key.startsWith("F")))
       )
-        throw Error("快捷键需要组合键或 F1–F12，Ctrl+Alt+F12 为急停保留");
+        throw Error("快捷键需要组合键或 F1–F12，Ctrl+Alt+F9 为急停保留");
     }
     for (const l of f.edges) {
       const key = JSON.stringify(

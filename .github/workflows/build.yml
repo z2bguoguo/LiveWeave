@@ -51,6 +51,7 @@ jobs:
             Start-Sleep 4
             $c = Invoke-RestMethod http://127.0.0.1:17861/init
             if (!$c.config.flows.Count) { throw 'Missing config' }
+            if ($c.keys -notcontains "Ctrl+Alt+F9") { throw "Global emergency hotkey failed to register" }
             Invoke-WebRequest http://127.0.0.1:17861/overlay
           } finally { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue }
           Set-Location ..
