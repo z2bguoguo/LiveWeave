@@ -1527,7 +1527,7 @@ function Version({ initial }) {
       {open && (
         <div className="versionBox">
           <div className="line">
-            <h3>引力台 · {version.version}</h3>
+            <h3>直播互动 · {version.version}</h3>
             <button onClick={() => toggle(false)}>关闭</button>
           </div>
           <label className="logSwitch">
@@ -1656,7 +1656,7 @@ function App({ info }) {
       <header>
         <div className="brand">
           <AudioLines />
-          引力台 <Version initial={info.update} />
+          直播互动 <Version initial={info.update} />
         </div>
         <nav>
           {tabs.map(([Icon, name], i) => (

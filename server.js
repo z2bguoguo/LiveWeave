@@ -643,7 +643,7 @@ async function route(req, res) {
     res.writeHead(400).end(JSON.stringify({ error: err.message }));
   }
 }
-console.log("引力台 · " + updates.state.version);
+console.log("直播互动 · " + updates.state.version);
 server.on("error", (err) => {
   const message =
     err.code === "EADDRINUSE"
@@ -657,7 +657,7 @@ server.on("error", (err) => {
 server.listen(port, "0.0.0.0", () => {
   const url = "http://127.0.0.1:" + port;
   updates.start();
-  console.log("引力台   " + url);
+  console.log("直播互动   " + url);
   console.log("日志目录 " + journal.status().dir);
   journal.info("server.ready", { interfaces: ips.length });
   if (process.platform === "win32" && process.argv.includes("--open"))

@@ -54,7 +54,7 @@ jobs:
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /r:System.Windows.Forms.dll /out:release\Hotkeys.exe Hotkeys.cs
           if ($LASTEXITCODE) { throw '快捷键服务编译失败' }
           Copy-Item (Get-Command node.exe).Source release/node.exe
-          Copy-Item server.js,update.js,journal.js,login.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,Hotkeys.cs release
+          Copy-Item server.js,update.js,journal.js,login.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,PERIPHERALS.md,Hotkeys.cs release
           Copy-Item public release -Recurse
           Set-Location release
           npm ci --omit=dev --ignore-scripts
@@ -94,4 +94,4 @@ jobs:
       - name: 创建 GitHub 正式版
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-$GITHUB_RUN_NUMBER" BiliDG-Windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "引力台 · Windows x64 · 第 $GITHUB_RUN_NUMBER 版" --generate-notes
+        run: gh release create "build-$GITHUB_RUN_NUMBER" BiliDG-Windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "直播互动 · Windows x64 · 第 $GITHUB_RUN_NUMBER 版" --generate-notes
