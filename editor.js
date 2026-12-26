@@ -1,3 +1,4 @@
+import { validEdge, isManual } from "./public/schema.js";
 export const kinds = [
   "文本",
   "富文本",
@@ -82,12 +83,15 @@ export function historyChange(state, { tab, patch, action, group }) {
     group,
   );
 }
-export function copyGraph(flow) {
-  const nodes = flow.nodes.filter((n) => n.selected);
+export function copyGraph(flow, nodes = flow.nodes.filter((n) => n.selected)) {
   const ids = new Set(nodes.map((n) => n.id));
   return {
     nodes,
+    origin: flow.flowId ?? flow,
     edges: flow.edges.filter((e) => ids.has(e.source) && ids.has(e.target)),
+    inputs: flow.edges.filter(
+      (e) => ids.has(e.target) && !ids.has(e.source) && e.targetHandle !== "in",
+    ),
   };
 }
 export function pasteGraph(flow, clip, step) {
@@ -96,11 +100,13 @@ export function pasteGraph(flow, clip, step) {
   const nodes = clip.nodes.map((n) => {
     const data = structuredClone(n.data);
     if (data.buttonId) data.buttonId = fresh();
+    if (isManual(n) && !clip.cut)
+      data.buttonName = (data.buttonName || "按钮") + " 副本";
     return {
       id: ids.get(n.id),
       data,
       type: n.type,
-      position: { x: n.position.x + step, y: n.position.y + step },
+      position: { x: n.position.x + (clip.dx ?? step), y: n.position.y + step },
       selected: true,
     };
   });
@@ -111,6 +117,19 @@ export function pasteGraph(flow, clip, step) {
     target: ids.get(e.target),
     selected: false,
   }));
+  // External data outputs can fan out. Never take an execution output from the original.
+  if (clip.origin === (flow.flowId ?? flow)) {
+    const all = [...flow.nodes, ...nodes];
+    for (const input of clip.inputs) {
+      const edge = {
+        ...input,
+        id: fresh(),
+        target: ids.get(input.target),
+        selected: false,
+      };
+      if (validEdge(all, edge)) edges.push(edge);
+    }
+  }
   const clear = (n) => (n.selected ? { ...n, selected: false } : n);
   return {
     nodes: [...flow.nodes.map(clear), ...nodes],

@@ -280,7 +280,11 @@ export function outputFields(type, d) {
   return spec[type][3];
 }
 export function migrate(config) {
+  const used = new Set();
   for (const f of config.flows) {
+    if (typeof f.flowId !== "string" || !f.flowId || used.has(f.flowId))
+      f.flowId = crypto.randomUUID();
+    used.add(f.flowId);
     for (const n of f.nodes) {
       if (isManual(n)) {
         n.data.buttonId ||= crypto.randomUUID();
@@ -444,14 +448,12 @@ export function emergencySources(flow) {
 export const isManual = (n) => n.type === "event" && n.data.event === "manual";
 export function manualButtons(config) {
   return config.flows.flatMap((f) =>
-    f.nodes
-      .filter(isManual)
-      .map((n) => ({
-        id: n.data.buttonId,
-        name: n.data.buttonName?.trim() || f.name,
-        flow: f.name,
-        enabled: f.enabled,
-        node: n,
-      })),
+    f.nodes.filter(isManual).map((n) => ({
+      id: n.data.buttonId,
+      name: n.data.buttonName?.trim() || f.name,
+      flow: f.name,
+      enabled: f.enabled,
+      node: n,
+    })),
   );
 }

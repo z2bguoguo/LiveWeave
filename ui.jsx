@@ -448,16 +448,9 @@ function Block({ id, type, data: d }) {
   );
 }
 const nodeTypes = Object.fromEntries(Object.keys(spec).map((k) => [k, Block]));
-function cloneNode(n, offset = true) {
+function copyFlowNode(n) {
   const copy = structuredClone(n);
-  if (offset) {
-    copy.id = uid();
-    copy.position.x += 260;
-    copy.position.y += 36;
-  }
   if (copy.data.buttonId) copy.data.buttonId = uid();
-  if (offset && isManual(n))
-    copy.data.buttonName = (n.data.buttonName || "按钮") + " 副本";
   copy.selected = false;
   return copy;
 }
@@ -590,6 +583,16 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
       }),
       group,
     );
+  function duplicate(clip, offset) {
+    const next = pasteGraph(flow, clip, offset);
+    const missing =
+      flow.edges.length +
+      clip.edges.length +
+      clip.inputs.length -
+      next.edges.length;
+    if (missing) toast("有 " + missing + " 个外部数据输入无法沿用，请重新连线");
+    update(next);
+  }
   function graphAction(action) {
     menu(null);
     const clip = copyGraph(flow);
@@ -602,10 +605,10 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
       const data = action === "paste" ? clips[0] : { ...clip, step: 0 };
       if (!data?.nodes.length) return;
       data.step += 36;
-      return update(pasteGraph(flow, data, data.step));
+      return duplicate(data, data.step);
     }
     if (["copy", "cut"].includes(action) && clip.nodes.length)
-      clips[0] = { ...clip, step: 0 };
+      clips[0] = { ...clip, cut: action === "cut", step: 0 };
     if (action === "delete" || action === "cut") {
       const ids = new Set(clip.nodes.map((n) => n.id));
       const edges = flow.edges.filter(
@@ -711,7 +714,7 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
     menu(null);
     if (action === "place") return place(target.data.buttonId);
     if (action === "clone")
-      return update({ nodes: [...flow.nodes, cloneNode(target)] });
+      return duplicate({ ...copyGraph(flow, [target]), dx: 260 }, 36);
     if (action === "rename") {
       const name = prompt("输入按钮名称", target.data.buttonName || flow.name);
       if (name?.trim()) edit(target.id, { buttonName: name.trim() });
@@ -737,11 +740,13 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
         copy
           ? {
               ...structuredClone(flow),
-              nodes: flow.nodes.map((n) => cloneNode(n, false)),
+              flowId: uid(),
+              nodes: flow.nodes.map(copyFlowNode),
               name: flow.name + " 副本",
               enabled: false,
             }
           : {
+              flowId: uid(),
               name: "新蓝图 " + (c.flows.length + 1),
               enabled: true,
               nodes: example().nodes.slice(0, 1),
@@ -2467,6 +2472,8 @@ function App({ info }) {
           onChange={async (e) => {
             const o = migrate(JSON.parse(await e.target.files[0].text()));
             validate(o);
+            clips[0] = null;
+            clips[1] = null;
             if (!o.flows.length) throw Error("至少需要一条蓝图");
             index(0);
             dispatch({ action: "reset", patch: o });
