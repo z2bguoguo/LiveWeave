@@ -450,3 +450,21 @@ pre {
   scrollbar-width: thin;
   scrollbar-color: #43495c transparent;
 }
+.passport {
+  margin: 12px 0 18px;
+  padding: 12px 15px;
+  border: 1px solid #343b51;
+  border-radius: 12px;
+  background: #161924;
+}
+.passport p {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.passport img {
+  margin: 6px auto;
+}
+.passport button {
+  background: #354367;
+  color: #ecf3ff;
+}

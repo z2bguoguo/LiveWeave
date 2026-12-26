@@ -1,3 +1,5 @@
+import { loginSession } from "./login.js";
+const login = loginSession();
 import http from "node:http";
 import { networkInterfaces } from "node:os";
 import { readFileSync, mkdirSync } from "node:fs";
@@ -263,7 +265,28 @@ async function route(req, res) {
         for (const r of clients) r.write("event: config\ndata: 1\n\n");
         log("配置已保存");
         break;
+      case "/login/status":
+        result = login.status();
+        break;
+      case "/login/begin":
+        result = await login.begin();
+        break;
+      case "/login/poll":
+        result = await login.poll(b.id);
+        break;
+      case "/login/cancel":
+        login.cancel(b.id);
+        break;
+      case "/login/logout":
+        login.clear();
+        await bili.stop();
+        break;
       case "/connect":
+        if (b.mode === "web" && b.auth === "scan") {
+          if (!login.status().loggedIn) throw Error("请先完成 B 站扫码登录");
+          b.cookie = login.credentials();
+        }
+        if (b.mode === "web" && b.auth === "guest") b.cookie = "";
         await bili.start(b);
         break;
       case "/disconnect":

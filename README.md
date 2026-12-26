@@ -37,7 +37,8 @@
 ## 直播接入
 
 - [直播开放平台](https://open-live.bilibili.com/document/bdb1a8e5-a675-5bfe-41a9-7a7163f75dbf) 使用项目 ID、主播身份码和访问密钥。实现项目启动、签名、项目与长连接心跳、重连及结束。事件范围取决于项目权限。
-- 网页模式使用 [bilibili-live-danmaku](https://www.npmjs.com/package/bilibili-live-danmaku)，源自 [bilibili-live-ws](https://github.com/simon300000/bilibili-live-ws)。同时参考 [blivedm](https://github.com/xfgryujk/blivedm) 的双模式设计。输入房间号，无需开发者密钥。游客受限时可填写本人有效 Cookie。网页接口可能变化、脱敏、拒绝访问，无法保证任意房间免登录。请遵守平台规定。
+- 网页模式使用 [bilibili-live-danmaku](https://www.npmjs.com/package/bilibili-live-danmaku)，源自 [bilibili-live-ws](https://github.com/simon300000/bilibili-live-ws)。同时参考 [blivedm](https://github.com/xfgryujk/blivedm) 的双模式设计。无需开发者密钥。进入「连接 → 网页弹幕」，填写房间号，选择「B 站扫码登录」，用哔哩哔哩 App 扫码并在手机确认。Node 在本机接收登录会话并自动连接。未填房间号时可稍后填写再点击连接。二维码过期可刷新，请勿直播展示二维码。此方式使用 B 站网页端登录接口，可能受平台调整影响。
+- 也可切换至「游客」自动获取访客标识，或手动填写本人 Cookie。「断开」保留本次扫码会话，「退出本地登录」断开并清除本机扫码会话，不影响其他设备。关闭进程后需重新扫码。网页接口可能变化、脱敏、拒绝访问，无法保证任意房间免登录。请遵守平台规定。
 - 连接凭据只用于当前进程，不随蓝图保存在数据库。请勿把凭据填入节点、变量或展示模板。事件日志在内存中保留最近 80 条，入队的观众信息会保存在本机。
 
 ## 设备

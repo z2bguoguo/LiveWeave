@@ -40,7 +40,7 @@ jobs:
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /r:System.Windows.Forms.dll /out:release\Hotkeys.exe Hotkeys.cs
           if ($LASTEXITCODE) { throw 'Hotkey compilation failed' }
           Copy-Item (Get-Command node.exe).Source release/node.exe
-          Copy-Item server.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,Hotkeys.cs release
+          Copy-Item server.js,login.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,Hotkeys.cs release
           Copy-Item public release -Recurse
           Set-Location release
           npm ci --omit=dev --ignore-scripts

@@ -765,9 +765,117 @@ function Designer({ c, set, state }) {
   );
 }
 let disconnectBLE;
+function ScanLogin({ room, ready, setReady }) {
+  const [ticket, setTicket] = use(null),
+    [message, setMessage] = use(""),
+    [busy, setBusy] = use(false);
+  const roomRef = ref(room);
+  roomRef.current = room;
+  effect(() => {
+    if (!ticket) return;
+    let disposed = false,
+      timer;
+    async function poll() {
+      try {
+        const { phase } = await api("login/poll", { id: ticket.id });
+        if (disposed) return;
+        if (phase === "success") {
+          setReady(true);
+          setTicket(null);
+          setMessage("登录成功");
+          const room = roomRef.current.trim();
+          if (room) await api("connect", { mode: "web", auth: "scan", room });
+          return;
+        }
+        if (phase === "expired") {
+          setTicket(null);
+          setMessage("二维码已过期，请重新获取");
+          return;
+        }
+        setMessage(
+          phase === "confirm"
+            ? "已扫码，请在手机上确认登录"
+            : "请使用哔哩哔哩 App 扫码",
+        );
+        timer = setTimeout(poll, 2200);
+      } catch (err) {
+        if (!disposed) {
+          setTicket(null);
+          setMessage(err.message);
+        } else toast(err.message);
+      }
+    }
+    timer = setTimeout(poll, 2000);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      api("login/cancel", { id: ticket.id }).catch(() => {});
+    };
+  }, [ticket]);
+  async function begin() {
+    setBusy(true);
+    setTicket(null);
+    setMessage("正在获取二维码…");
+    try {
+      setTicket(await api("login/begin"));
+      setMessage("请使用哔哩哔哩 App 扫码");
+    } catch (err) {
+      setMessage(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="passport">
+      {ready ? (
+        <>
+          <p>已登录 · 仅本次运行有效</p>
+          <button
+            onClick={async () => {
+              await api("login/logout");
+              setReady(false);
+              setMessage("已断开直播并清除本地登录状态");
+            }}
+          >
+            退出本地登录
+          </button>
+        </>
+      ) : (
+        <>
+          {ticket && <img width="220" alt="B 站登录二维码" src={ticket.qr} />}
+          <p>
+            {message ||
+              "无需复制 Cookie。填入房间号后扫码，确认登录即可自动连接。"}
+          </p>
+          <div className="line">
+            <button disabled={busy} onClick={begin}>
+              {ticket ? "刷新二维码" : "B 站扫码登录"}
+            </button>
+            {ticket && (
+              <button
+                onClick={() => {
+                  setTicket(null);
+                  setMessage("已取消扫码");
+                }}
+              >
+                取消
+              </button>
+            )}
+          </div>
+          <p>请勿在直播中展示登录二维码。退出程序后登录状态会清除。</p>
+        </>
+      )}
+    </div>
+  );
+}
 function Connect({ info, live }) {
+  const [ready, setReady] = use(false);
+  effect(() => {
+    api("login/status").then((r) => setReady(r.loggedIn));
+  }, []);
   const [o, form] = use({
       mode: "web",
+      auth: "scan",
       room: "",
       cookie: "",
       app: "",
@@ -803,10 +911,18 @@ function Connect({ info, live }) {
           {o.mode === "web" ? (
             <>
               {f("room", "直播间号")}
-              {f("cookie", "本人 Cookie（可选）", "password")}
-              <p>
-                优先尝试游客连接。部分房间可能限制游客接入或隐藏用户名。登录信息只在当前进程使用。
-              </p>
+              {field(o, form, "auth", "登录方式", {
+                scan: "B 站扫码登录",
+                guest: "游客 · 自动获取访客 Cookie",
+                manual: "手动填写 Cookie",
+              })}
+              {o.auth === "scan" && (
+                <ScanLogin room={o.room} ready={ready} setReady={setReady} />
+              )}
+              {o.auth === "manual" && f("cookie", "本人 Cookie", "password")}
+              {o.auth === "guest" && (
+                <p>自动获取访客标识，部分房间可能限制访问或隐藏用户名。</p>
+              )}
             </>
           ) : (
             <>
@@ -817,7 +933,27 @@ function Connect({ info, live }) {
             </>
           )}
           <div className="line">
-            <button className="purple" onClick={() => api("connect", o)}>
+            <button
+              className="purple"
+              disabled={
+                o.mode === "web" &&
+                ((o.auth === "scan" && !ready) ||
+                  (o.auth === "manual" && !o.cookie.trim()))
+              }
+              onClick={() =>
+                api(
+                  "connect",
+                  o.mode === "web"
+                    ? {
+                        mode: o.mode,
+                        auth: o.auth,
+                        room: o.room.trim(),
+                        cookie: o.auth === "manual" ? o.cookie.trim() : "",
+                      }
+                    : { ...o, cookie: "" },
+                )
+              }
+            >
               连接直播间
             </button>
             <button onClick={() => api("disconnect")}>断开</button>

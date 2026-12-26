@@ -99,7 +99,11 @@ async function web(o) {
         signal: AbortSignal.timeout(10000),
       }),
   });
-  if (!client.cookies.get("buvid3")) await client.wwwBilibili();
+  if (!client.cookies.get("buvid3")) {
+    const { data } = await client.xapiSpi().catch(() => ({}));
+    if (data?.b_3) client.cookies.set("buvid3", data.b_3);
+    else if (!o.cookie) await client.wwwBilibili();
+  }
   const room = (await client.liveRoomInit({ id: Number(o.room) })).data.room_id;
   const { token, host_list } = (await client.xliveGetDanmuInfo({ id: room }))
     .data;
@@ -213,7 +217,11 @@ export function connector(emit, status) {
       ws.addEventListener("close", () => fail("弹幕断开"));
       ws.addEventListener("error", () => fail("连接失败"));
     } catch (err) {
-      await fail("连接失败 " + String(err.code || err.message).slice(0, 100));
+      await fail(
+        o.mode === "open"
+          ? "开放平台连接失败 " + String(err.code || err.message).slice(0, 100)
+          : "网页连接失败，请检查房间号、网络或重新扫码",
+      );
     }
   }
   return { start, stop };
