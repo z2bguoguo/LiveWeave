@@ -131,15 +131,26 @@ async function api(path, data, o) {
     throw Error("开放平台 " + json.code + " " + json.message);
   return json.data;
 }
-async function web(o) {
+export async function web(o, stage = () => {}) {
   const client = new BilibiliApiClient({
     cookie: o.cookie || "",
-    fetch: (url, params) =>
-      (o.request || fetch)(url, {
+    fetch: (url, params) => {
+      const path = new URL(url).pathname;
+      stage(
+        path.endsWith("/GenWebTicket")
+          ? "申请网页票据"
+          : path.endsWith("/getDanmuInfo")
+            ? "获取弹幕地址"
+            : path.endsWith("/room_init")
+              ? "查询直播间"
+              : "获取访客标识",
+      );
+      return (o.request || fetch)(url, {
         ...params,
         redirect: "error",
         signal: AbortSignal.timeout(10000),
-      }),
+      });
+    },
   });
   if (!client.cookies.get("buvid3")) {
     const { data } = await client.xapiSpi().catch(() => ({}));
@@ -194,6 +205,7 @@ export function connector(emit, status, journal) {
     await stop();
     const s = (active = { o });
     status("连接中");
+    let stage = "连接直播间";
     async function fail(reason) {
       if (s !== active || s.dead) return;
       const delay = Math.min(60, 3 * 2 ** attempt);
@@ -231,7 +243,11 @@ export function connector(emit, status, journal) {
             authBody: JSON.parse(d.websocket_info.auth_body),
           },
         ];
-      } else args = await web(o);
+      } else
+        args = await web(o, (v) => {
+          stage = v;
+        });
+      stage = "弹幕长连接";
       if (active !== s) return;
       const ws = (s.ws = new LiveWS(args[0], {
         ...args[1],
@@ -269,11 +285,33 @@ export function connector(emit, status, journal) {
       });
       ws.addEventListener("error", () => fail("连接失败"));
     } catch (err) {
-      journal?.fail("bili.error", { kind: err.name, code: err.code });
+      journal?.fail("bili.error", { kind: err.name, code: err.code, stage });
+      if (active !== s || s.dead) return;
+      const code = Number(err.code);
+      if (
+        o.mode === "web" &&
+        [-111, -101, -400, -403, -404, -412, -352].includes(code)
+      ) {
+        const tip =
+          code === -111 || code === -101
+            ? o.auth === "manual"
+              ? "请更新完整的本人 Cookie"
+              : "请退出本地登录后重新登录"
+            : code === -404 || code === -400
+              ? "请核对直播间号"
+              : "请在官网确认访问状态后稍后重试";
+        status(stage + "失败（" + code + "） · " + tip);
+        await close(s);
+        if (active === s) active = null;
+        return;
+      }
       await fail(
         o.mode === "open"
           ? "开放平台连接失败 " + String(err.code || err.message).slice(0, 100)
-          : "网页连接失败，请检查房间号、网络或重新登录",
+          : stage +
+              "失败" +
+              (Number.isFinite(code) ? "（" + code + "）" : "") +
+              "，请检查房间号和网络",
       );
     }
   }

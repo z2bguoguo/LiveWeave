@@ -265,8 +265,12 @@ export function inputFields(type, d) {
   if (type === "event")
     return [
       "event",
-      ...({ timer: ["ms"], key: ["scope", "key"], raw: ["cmd"] }[d.event] ||
-        []),
+      ...({
+        manual: ["buttonName"],
+        timer: ["ms"],
+        key: ["scope", "key"],
+        raw: ["cmd"],
+      }[d.event] || []),
     ];
   return Object.keys(spec[type][2]);
 }
@@ -278,6 +282,10 @@ export function outputFields(type, d) {
 export function migrate(config) {
   for (const f of config.flows) {
     for (const n of f.nodes) {
+      if (isManual(n)) {
+        n.data.buttonId ||= crypto.randomUUID();
+        n.data.buttonName ??= f.name;
+      }
       if (n.type === "dg" || n.type === "stop") {
         const stop = n.type === "stop";
         n.type = "device";
@@ -431,4 +439,19 @@ export function emergencySources(flow) {
   for (const id of seen)
     for (const prev of parents.get(id) || []) seen.add(prev);
   return seen;
+}
+
+export const isManual = (n) => n.type === "event" && n.data.event === "manual";
+export function manualButtons(config) {
+  return config.flows.flatMap((f) =>
+    f.nodes
+      .filter(isManual)
+      .map((n) => ({
+        id: n.data.buttonId,
+        name: n.data.buttonName?.trim() || f.name,
+        flow: f.name,
+        enabled: f.enabled,
+        node: n,
+      })),
+  );
 }

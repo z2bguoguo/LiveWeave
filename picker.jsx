@@ -107,7 +107,7 @@ function move(dir) {
     return true;
   };
 }
-function Floating({ anchor, point, close, children, kind }) {
+export function Floating({ anchor, point, close, children, kind }) {
   const el = useRef();
   useLayoutEffect(() => {
     const node = el.current;

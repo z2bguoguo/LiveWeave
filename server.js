@@ -10,7 +10,13 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import QRCode from "qrcode";
-import { initial, migrate, events, emergencySources } from "./public/schema.js";
+import {
+  initial,
+  migrate,
+  events,
+  emergencySources,
+  manualButtons,
+} from "./public/schema.js";
 import { engine, validate, empty, expr } from "./engine.js";
 import { connector } from "./bili.js";
 import { device, waves } from "./device.js";
@@ -57,7 +63,7 @@ function uploadImage(b) {
   );
   return { id, images: images() };
 }
-const login = loginSession(undefined,journal);
+const login = loginSession(undefined, journal);
 let callId = 0;
 journal.info("process.start", {
   node: process.version,
@@ -141,11 +147,16 @@ const bili = connector(
   },
   journal,
 );
-function halt() {
+function halt(preserveBLE = false) {
   abort.abort();
   abort = new AbortController();
-  dg.stop();
-  log("已锁定 DG-LAB 并取消等待任务");
+  if (preserveBLE) dg.resetOutputs();
+  else dg.stop();
+  log(
+    dg.status().bleSession
+      ? "已清空输出和等待任务，保留蓝牙授权"
+      : "已锁定 DG-LAB 并取消等待任务",
+  );
 }
 function output(k, v, signal) {
   journal.trace("flow.output", {
@@ -501,7 +512,7 @@ async function route(req, res) {
       case "/save":
         validate(b);
         put("config", b);
-        halt();
+        halt(true);
         config = b;
         bindings();
         for (const r of clients) r.write("event: config\ndata: 1\n\n");
@@ -537,6 +548,11 @@ async function route(req, res) {
       case "/arm":
         halt();
         dg.arm(b.id, b.cap);
+        log(
+          dg.status().bleSession
+            ? "DG-LAB 蓝牙已授权，本次连接内有效"
+            : "DG-LAB 扫码设备已授权 5 分钟",
+        );
         break;
       case "/halt":
       case "/devices/dg/stop":
@@ -544,7 +560,7 @@ async function route(req, res) {
         log("DG-LAB 已急停并锁定");
         break;
       case "/rotate":
-        halt();
+        halt(true);
         dg.rotate();
         break;
       case "/qr":
@@ -557,12 +573,10 @@ async function route(req, res) {
         };
         break;
       case "/manual": {
-        const n = config.flows[b.i]?.nodes.find(
-          (n) =>
-            n.id === b.id && n.type === "event" && n.data.event === "manual",
-        );
-        if (!n) throw Error("请先保存");
-        dispatch({ type: "manual", value: b.value }, "", n);
+        const button = manualButtons(config).find((x) => x.id === b.buttonId);
+        if (!button?.enabled) throw Error("请先保存并启用对应的手动按钮");
+        if (!Number.isFinite(b.value)) throw Error("按钮触发值必须是数字");
+        dispatch({ type: "manual", value: b.value }, "", button.node);
         break;
       }
       case "/key":
@@ -617,7 +631,7 @@ async function route(req, res) {
           )
         )
           throw Error("变量必须是简单键值对");
-        halt();
+        halt(true);
         state.v = b.v;
         dirty = true;
         break;
@@ -629,7 +643,7 @@ async function route(req, res) {
         break;
       }
       case "/reset":
-        halt();
+        halt(true);
         state = empty();
         run = engine(state, output, journal);
         dirty = true;

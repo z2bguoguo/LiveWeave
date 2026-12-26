@@ -1,3 +1,4 @@
+import { manualButtons } from "./public/schema.js";
 import jsep from "jsep";
 import {
   spec,
@@ -126,6 +127,14 @@ export function validate(c) {
     c.widgets.some((w) => !w.id || bad(w.id) || w.w <= 0 || w.h <= 0)
   )
     throw Error("组件名称重复或尺寸无效");
+  const buttons = manualButtons(c);
+  if (
+    buttons.some(
+      (b) => typeof b.id !== "string" || !b.id || b.id.length > 128,
+    ) ||
+    new Set(buttons.map((b) => b.id)).size !== buttons.length
+  )
+    throw Error("手动按钮标识缺失或重复，请重新创建按钮");
   for (const f of c.flows) {
     if (
       f.nodes.length > 250 ||

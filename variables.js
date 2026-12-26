@@ -89,7 +89,9 @@ const devices = {
   "device.levels[0]": "通道 A 目标",
   "device.levels[1]": "通道 B 目标",
   "device.cap": "授权上限",
-  "device.until": "授权截止时间",
+  "device.until": "扫码授权截止时间",
+  "device.armed": "已授权",
+  "device.bleSession": "蓝牙会话已授权",
   "device.slots.length": "设备数量",
 };
 const rawLabels = {

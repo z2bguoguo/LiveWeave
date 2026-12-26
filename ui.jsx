@@ -1,5 +1,6 @@
+import { fieldHelp, optionHelp } from "./help.js";
 import { RichContent } from "./rich.jsx";
-import { VariableInput, NodeMenu, Inventory } from "./picker.jsx";
+import { VariableInput, NodeMenu, Inventory, Floating } from "./picker.jsx";
 import { inventory, targets } from "./variables.js";
 import React, {
   useState as use,
@@ -48,6 +49,8 @@ import "@xyflow/react/dist/style.css";
 import "./theme.css";
 import {
   spec,
+  isManual,
+  manualButtons,
   events,
   eventGroups,
   groupFor,
@@ -127,6 +130,7 @@ const titles = {
   op: "运算符",
   path: "字段路径",
   event: "具体事件",
+  buttonName: "按钮名称",
   key: "快捷键",
 };
 const categories = ["事件触发器", "逻辑与运算", "执行输出"],
@@ -178,6 +182,92 @@ function combo(e) {
     .filter(Boolean)
     .join("+");
 }
+function NodeSelect({ field, options, value, on, label }) {
+  const anchor = ref(null),
+    [open, toggle] = use(false),
+    [hover, highlight] = use(null);
+  const rows = entries(options).map(([id, v]) => ({
+    id,
+    name: v.label || v,
+    help: optionHelp(field, id, v),
+  }));
+  const selected = rows.find((r) => r.id === value) || rows[0];
+  const current = rows.find((r) => r.id === hover) || selected;
+  const close = () => {
+    toggle(false);
+    highlight(null);
+  };
+  function show() {
+    toggle(true);
+    highlight(selected?.id);
+  }
+  function choose(id) {
+    close();
+    anchor.current?.focus({ preventScroll: true });
+    on(id);
+  }
+  function keydown(e) {
+    if (!["ArrowUp", "ArrowDown", "Escape", "Enter", " "].includes(e.key))
+      return;
+    e.stopPropagation();
+    e.preventDefault();
+    if (e.key === "Escape") return close();
+    if (!open) return show();
+    if (e.key === "Enter" || e.key === " ") return choose(current.id);
+    const idx = rows.indexOf(current);
+    const next =
+      rows[(idx + (e.key === "ArrowUp" ? -1 : 1) + rows.length) % rows.length];
+    highlight(next.id);
+    document
+      .getElementById("node-option-" + next.id)
+      ?.scrollIntoView({ block: "nearest" });
+  }
+  return (
+    <>
+      <button
+        ref={anchor}
+        className="nodeSelect nodrag nowheel nopan"
+        role="combobox"
+        aria-expanded={open}
+        aria-label={label}
+        aria-controls={open ? "node-options" : undefined}
+        title={selected?.help}
+        onKeyDown={keydown}
+        onClick={() => (open ? close() : show())}
+      >
+        <span>{selected?.name}</span>⌄
+      </button>
+      {open && (
+        <Floating kind="optionPanel" anchor={anchor} close={close}>
+          <div role="listbox" id="node-options" aria-label={label}>
+            {rows.map((r) => (
+              <button
+                type="button"
+                role="option"
+                id={"node-option-" + r.id}
+                aria-selected={r.id === value}
+                title={r.help}
+                key={r.id}
+                className={current === r ? "active" : ""}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => highlight(r.id)}
+                onFocus={() => highlight(r.id)}
+                onClick={() => choose(r.id)}
+              >
+                {r.name}
+                {r.id === value && " ✓"}
+              </button>
+            ))}
+          </div>
+          <div role="tooltip">
+            <b>{current?.name}</b>
+            <div>{current?.help}</div>
+          </div>
+        </Floating>
+      )}
+    </>
+  );
+}
 function Block({ id, type, data: d }) {
   const { edit, waves, flow, changeEvent } = useContext(ctx),
     [title, cat, fields, basePorts] = spec[type];
@@ -207,6 +297,7 @@ function Block({ id, type, data: d }) {
     const exec = flowPorts.includes(k) || k === "in";
     return (
       <Handle
+        title={fieldHelp(type, d, k, right)}
         id={k}
         type={right ? "source" : "target"}
         position={right ? Position.Right : Position.Left}
@@ -220,17 +311,30 @@ function Block({ id, type, data: d }) {
       title={hints[type]}
       style={{ "--tone": colors[cat] }}
     >
-      <strong>
+      <strong
+        title={type === "event" ? optionHelp("event", d.event) : hints[type]}
+      >
         {type !== "event" && !isPure(type) && port("in", false)}
         <i />
         {type === "event" ? events[d.event] : title}
-        <small>{["事件", "逻辑", "执行"][cat]}</small>
+        <small
+          title={
+            [
+              "接收事件并启动执行线。",
+              "处理输入数据或控制执行方向。",
+              "按执行线顺序修改状态或发出指令。",
+            ][cat]
+          }
+        >
+          {["事件", "逻辑", "执行"][cat]}
+        </small>
       </strong>
       {type === "event" && (
-        <section>
+        <section title={fieldHelp(type, d, "group")}>
           事件大类
-          <Input
-            aria-label="事件大类"
+          <NodeSelect
+            field="group"
+            label="事件大类"
             className="nodrag nowheel"
             value={group}
             on={(v) => changeEvent(id, eventGroups[v][0])}
@@ -238,13 +342,17 @@ function Block({ id, type, data: d }) {
           />
         </section>
       )}
-      {pageOnly && <section>急停仅在管理页响应</section>}
+      {pageOnly && (
+        <section title="此快捷键的执行路径包含急停，不注册到 Windows 全局。">
+          急停仅在管理页响应
+        </section>
+      )}
       {keys.map((k) => {
         const linked = flow.edges.some(
           (e) => e.target === id && e.targetHandle === k,
         );
         return (
-          <section key={k}>
+          <section key={k} title={fieldHelp(type, d, k)}>
             {sockets.includes(k) && type !== "event" && port(k, false)}
             {k === "name" && targets[type]
               ? {
@@ -267,7 +375,13 @@ function Block({ id, type, data: d }) {
                 }}
               />
             ) : linked ? (
-              <em>已连接</em>
+              <em
+                title={
+                  "使用上游数据，断开连线后可手动填写。" + fieldHelp(type, d, k)
+                }
+              >
+                已连接
+              </em>
             ) : !options[k] && (type !== "event" || k === "ms") ? (
               <VariableInput
                 label={titles[k]}
@@ -282,22 +396,29 @@ function Block({ id, type, data: d }) {
                 }
                 target={k === "name" ? targets[type] : null}
               />
-            ) : (
-              <Input
-                className="nodrag nowheel"
+            ) : options[k] ? (
+              <NodeSelect
+                field={k}
                 options={options[k]}
-                aria-label={titles[k]}
+                label={titles[k]}
                 value={d[k]}
                 on={(v) =>
                   k === "event" ? changeEvent(id, v) : edit(id, { [k]: v })
                 }
+              />
+            ) : (
+              <Input
+                className="nodrag nowheel"
+                aria-label={titles[k]}
+                value={d[k]}
+                on={(v) => edit(id, { [k]: v })}
               />
             )}
           </section>
         );
       })}
       {outputs.map((k) => (
-        <section className="out" key={k}>
+        <section className="out" key={k} title={fieldHelp(type, d, k, true)}>
           {type === "event"
             ? k === "value"
               ? {
@@ -318,7 +439,35 @@ function Block({ id, type, data: d }) {
   );
 }
 const nodeTypes = Object.fromEntries(Object.keys(spec).map((k) => [k, Block]));
-function Blueprint({ c, set, idx, setIdx, waves, onTest }) {
+function cloneNode(n, offset = true) {
+  const copy = structuredClone(n);
+  if (offset) {
+    copy.id = uid();
+    copy.position.x += 260;
+    copy.position.y += 36;
+  }
+  if (copy.data.buttonId) copy.data.buttonId = uid();
+  if (offset && isManual(n))
+    copy.data.buttonName = (n.data.buttonName || "按钮") + " 副本";
+  copy.selected = false;
+  return copy;
+}
+function buttonWidget(buttonId) {
+  return {
+    ...widget,
+    id: "button" + uid().slice(0, 8),
+    kind: "手动按钮",
+    buttonId,
+    triggerValue: 1,
+    text: "",
+    align: "center",
+    w: 260,
+    h: 80,
+    bg: "#5c47bb",
+    alpha: 100,
+  };
+}
+function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
   const [point, menu] = use(null);
   const [search, filter] = use(""),
     rf = ref(null),
@@ -382,6 +531,12 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest }) {
                 key: "Ctrl+Alt+K",
                 cmd: "",
                 ...n.data,
+                ...(event === "manual"
+                  ? {
+                      buttonId: n.data.buttonId || uid(),
+                      buttonName: n.data.buttonName ?? flow.name,
+                    }
+                  : {}),
                 event,
               },
             }
@@ -402,10 +557,42 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest }) {
       type,
       data:
         type === "event"
-          ? { event, scope: "page", ms: "5000", key: "Ctrl+Alt+K", cmd: "" }
+          ? {
+              event,
+              ...(event === "manual"
+                ? { buttonId: uid(), buttonName: flow.name }
+                : {}),
+              scope: "page",
+              ms: "5000",
+              key: "Ctrl+Alt+K",
+              cmd: "",
+            }
           : { ...spec[type][2] },
     };
     update({ nodes: [...flow.nodes, n] });
+  }
+  const target = point && flow.nodes.find((n) => n.id === point.nodeId);
+  function nodeAction(action) {
+    menu(null);
+    if (action === "place") return place(target.data.buttonId);
+    if (action === "clone")
+      return update({ nodes: [...flow.nodes, cloneNode(target)] });
+    if (action === "rename") {
+      const name = prompt("输入按钮名称", target.data.buttonName || flow.name);
+      if (name?.trim()) edit(target.id, { buttonName: name.trim() });
+      return;
+    }
+    const edges = flow.edges.filter(
+      (l) => l.source !== target.id && l.target !== target.id,
+    );
+    if (action === "delete" && !confirm("删除此节点及其连线？")) return;
+    update({
+      edges,
+      nodes:
+        action === "delete"
+          ? flow.nodes.filter((n) => n !== target)
+          : flow.nodes,
+    });
   }
   function add(copy) {
     set({
@@ -415,6 +602,7 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest }) {
         copy
           ? {
               ...structuredClone(flow),
+              nodes: flow.nodes.map((n) => cloneNode(n, false)),
               name: flow.name + " 副本",
               enabled: false,
             }
@@ -528,6 +716,10 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest }) {
               connectionRadius={40}
               connectOnClick
               connectionDragThreshold={1}
+              onNodeContextMenu={(e, n) => {
+                e.preventDefault();
+                menu({ clientX: e.clientX, clientY: e.clientY, nodeId: n.id });
+              }}
               onPaneContextMenu={(e) => {
                 e.preventDefault();
                 menu({ clientX: e.clientX, clientY: e.clientY });
@@ -583,15 +775,48 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest }) {
               <Controls showInteractive={false} />
             </ReactFlow>
           </ctx.Provider>
-          {point && (
-            <NodeMenu
-              point={point}
-              close={() => menu(null)}
-              add={({ type, event }) => {
-                insert(type, point, event);
-                menu(null);
-              }}
-            />
+          {target ? (
+            <Floating kind="nodeActions" point={point} close={() => menu(null)}>
+              <b>
+                {target.type === "event"
+                  ? events[target.data.event]
+                  : spec[target.type][0]}
+              </b>
+              {isManual(target) && (
+                <>
+                  <button onClick={() => nodeAction("rename")}>
+                    重命名按钮
+                  </button>
+                  <button onClick={() => nodeAction("place")}>
+                    放到展示设计
+                  </button>
+                </>
+              )}
+              <button onClick={() => nodeAction("clone")}>复制节点</button>
+              <button
+                disabled={
+                  !flow.edges.some(
+                    (l) => l.source === target.id || l.target === target.id,
+                  )
+                }
+                onClick={() => nodeAction("detach")}
+              >
+                断开全部连线
+              </button>
+              <button onClick={() => nodeAction("delete")}>删除节点</button>
+            </Floating>
+          ) : (
+            point &&
+            !point.nodeId && (
+              <NodeMenu
+                point={point}
+                close={() => menu(null)}
+                add={({ type, event }) => {
+                  insert(type, point, event);
+                  menu(null);
+                }}
+              />
+            )
           )}
         </div>
         <footer>
@@ -616,6 +841,7 @@ function rgba(hex, pct) {
   );
 }
 function Stage({ c, state, scale = 1, active, drag }) {
+  const buttons = manualButtons(c);
   const data = { ...state, e: state.last, now: Date.now() };
   const text = (s, o) => {
     try {
@@ -675,6 +901,26 @@ function Stage({ c, state, scale = 1, active, drag }) {
               }}
             />
           );
+        const trigger = buttons.find((b) => b.id === w.buttonId);
+        if (w.kind === "手动按钮") {
+          const caption = trigger ? content || trigger.name : "未绑定按钮";
+          content = drag ? (
+            caption
+          ) : (
+            <button
+              className="stageTrigger"
+              disabled={!trigger?.enabled}
+              onClick={() =>
+                api("manual", {
+                  buttonId: trigger.id,
+                  value: w.triggerValue ?? 1,
+                })
+              }
+            >
+              {caption}
+            </button>
+          );
+        }
         if (w.kind === "矩形") content = null;
         if (w.kind === "时钟") content = new Date().toLocaleTimeString("zh-CN");
         return (
@@ -723,8 +969,14 @@ function Stage({ c, state, scale = 1, active, drag }) {
 function screenScale(c) {
   return Math.min(innerWidth / c.width, innerHeight / c.height);
 }
-function Designer({ c, set, state }) {
-  const [i, select] = use(0),
+function Designer({ c, set, state, focus }) {
+  const buttons = manualButtons(c);
+  const [i, select] = use(
+      Math.max(
+        0,
+        c.widgets.findIndex((w) => w.id === focus),
+      ),
+    ),
     box = ref(),
     [scale, zoom] = use(0.5),
     w = c.widgets[i];
@@ -775,6 +1027,8 @@ function Designer({ c, set, state }) {
               : "{{e.user}}  {{e.text}}",
       h: kind === "列表" ? 320 : base.h,
     };
+    if (kind === "手动按钮" && base === widget)
+      Object.assign(o, buttonWidget(buttons[0]?.id || ""));
     if (kind === "图片" && base === widget)
       Object.assign(o, {
         w: 200,
@@ -804,14 +1058,21 @@ function Designer({ c, set, state }) {
         <hr />
         <h3>添加组件</h3>
         <div className="pair">
-          {["文本", "富文本", "图片", "列表", "进度条", "时钟", "矩形"].map(
-            (k) => (
-              <button key={k} onClick={() => add(k)}>
-                <Plus />
-                {k}
-              </button>
-            ),
-          )}
+          {[
+            "文本",
+            "富文本",
+            "图片",
+            "列表",
+            "进度条",
+            "时钟",
+            "矩形",
+            "手动按钮",
+          ].map((k) => (
+            <button key={k} onClick={() => add(k)}>
+              <Plus />
+              {k}
+            </button>
+          ))}
         </div>
         <hr />
         <h3>图层</h3>
@@ -860,6 +1121,31 @@ function Designer({ c, set, state }) {
           <>
             <h3>{w.kind}属性</h3>
             {f("id", "组件名称")}
+            {w.kind === "手动按钮" && (
+              <>
+                {f("buttonId", "绑定手动事件", {
+                  "": "请选择手动按钮",
+                  ...Object.fromEntries(
+                    buttons.map((b, i) => [
+                      b.id,
+                      i +
+                        1 +
+                        " · " +
+                        b.flow +
+                        " / " +
+                        b.name +
+                        (b.enabled ? "" : "（已停用）"),
+                    ]),
+                  ),
+                })}
+                {f("triggerValue", "触发值", null, "number")}
+                <p>
+                  {buttons.some((b) => b.id === w.buttonId)
+                    ? "留空跟随按钮名称。在展示页点击触发，设计时仅移动。"
+                    : "请在蓝图添加手动按钮事件并绑定。"}
+                </p>
+              </>
+            )}
             {w.kind === "列表" && (
               <div className="chipField">
                 列表变量
@@ -874,7 +1160,11 @@ function Designer({ c, set, state }) {
               </div>
             )}
             <div className="chipField">
-              {w.kind === "图片" ? "图像来源" : "内容或行模板"}
+              {w.kind === "手动按钮"
+                ? "按钮文字（可选）"
+                : w.kind === "图片"
+                  ? "图像来源"
+                  : "内容或行模板"}
               <VariableInput
                 key={"content" + i}
                 mode="template"
@@ -996,9 +1286,11 @@ function BrowserLogin({ room, ready, setReady }) {
         if (phase !== "waiting") {
           setTicket(null);
           setMessage(
-            phase === "closed"
-              ? "登录窗口已关闭，尚未完成登录。"
-              : "本次登录已过期，请重新打开登录页。",
+            phase === "incomplete"
+              ? "B 站未提供完整的网页登录校验信息，请重新登录。"
+              : phase === "closed"
+                ? "登录窗口已关闭，尚未完成登录。"
+                : "本次登录已过期，请重新打开登录页。",
           );
           return;
         }
@@ -1201,9 +1493,16 @@ function DgPanel({ info, live }) {
     [v, ver] = use(4),
     [qr, image] = use(""),
     [id, choose] = use(""),
-    [cap, limit] = use(5),
+    [cap, limit] = use(live.state.devices?.dg?.cap || 5),
     [ble, report] = use("");
   const d = live.state.devices?.dg || live.state.device;
+  const target = d.slots?.find((s) => s.id === id);
+  const isBLE = target?.ble;
+  effect(() => {
+    if (!target && d.slots?.length)
+      choose(d.target || d.slots.find((x) => x.ble)?.id || d.slots[0].id);
+  }, [target, d.target, d.slots]);
+
   const refresh = () => api("qr", { ip, v }).then((r) => image(r.qr));
   effect(() => {
     refresh();
@@ -1262,7 +1561,13 @@ function DgPanel({ info, live }) {
             ))}
             <button onClick={() => disconnectBLE?.()}>断开</button>
           </div>
-          <p>{ble}</p>
+          <p>
+            {d.slots?.some((s) => s.ble)
+              ? d.bleSession
+                ? "蓝牙已连接 · 已授权，无倒计时"
+                : "蓝牙已连接 · 未授权"
+              : ble}
+          </p>
           <hr />
           <h2>设备授权</h2>
           <label>
@@ -1282,17 +1587,32 @@ function DgPanel({ info, live }) {
             软件强度上限
             <Input type="number" value={cap} on={limit} />
           </label>
+          {isBLE && (
+            <p>
+              蓝牙直连不计时。授权在当前连接内持续有效，急停、超限保护或断开连接后需重新授权。
+            </p>
+          )}
           <p>
             强度与波形分别配置。请先在设备端设置限制，保持物理开关可用。软件急停依赖连接，断线时请立即在设备端停止。
           </p>
           <button
             className="red"
             onClick={() => {
-              if (confirm("允许已启用的蓝图控制所选设备 5 分钟？"))
+              if (
+                confirm(
+                  isBLE
+                    ? "允许已启用的蓝图在本次蓝牙连接期间控制所选设备？授权不计时，保存蓝图仍保留授权。"
+                    : "允许已启用的蓝图控制所选设备 5 分钟？到期自动锁定。",
+                )
+              )
                 api("arm", { id, cap });
             }}
           >
-            授权 5 分钟
+            {isBLE
+              ? d.target === id
+                ? "更新蓝牙授权"
+                : "授权本次蓝牙连接"
+              : "授权 5 分钟"}
           </button>
           {d.links?.map((link) => (
             <p key={link.ref}>
@@ -1391,19 +1711,17 @@ function Monitor({ c, live }) {
             手动触发值
             <Input type="number" value={value} on={change} />
           </label>
-          {c.flows.map((f, i) =>
-            f.nodes
-              .filter((n) => n.type === "event" && n.data.event === "manual")
-              .map((n) => (
-                <button
-                  key={i + n.id}
-                  onClick={() => api("manual", { i, id: n.id, value })}
-                >
-                  <Play />
-                  {f.name}
-                </button>
-              )),
-          )}
+          {manualButtons(c).map((b) => (
+            <button
+              key={b.id}
+              disabled={!b.enabled}
+              title={b.flow}
+              onClick={() => api("manual", { buttonId: b.id, value })}
+            >
+              <Play />
+              {b.name}
+            </button>
+          ))}
           <h3>持久变量</h3>
           <pre>{json(live.state.v)}</pre>
           <textarea value={vars} onChange={(e) => input(e.target.value)} />
@@ -1607,6 +1925,7 @@ function App({ info }) {
   const [c, set] = use(info.config),
     [idx, index] = use(0),
     [tab, go] = use(0),
+    [focus, focusWidget] = use(""),
     [live, update] = use({
       state: empty(),
       logs: [],
@@ -1660,7 +1979,9 @@ function App({ info }) {
     await api("save", c);
     info.config = c;
     save(c);
-    toast("配置已保存，DG-LAB 已锁定");
+    toast(
+      d.bleSession ? "配置已保存，蓝牙授权保留" : "配置已保存，DG-LAB 已锁定",
+    );
   }
   return (
     <>
@@ -1731,14 +2052,22 @@ function App({ info }) {
             idx={idx}
             setIdx={index}
             waves={info.waves}
+            place={(buttonId) => {
+              const w = buttonWidget(buttonId);
+              set({ ...c, widgets: [...c.widgets, w] });
+              focusWidget(w.id);
+              go(1);
+            }}
             onTest={() => testing(true)}
           />
         )}
-        {tab === 1 && <Designer c={c} set={set} state={demo || live.state} />}
+        {tab === 1 && (
+          <Designer focus={focus} c={c} set={set} state={demo || live.state} />
+        )}
       </Inventory.Provider>
       {tab === 2 && <Connect info={info} live={live} />}
       {tab === 3 && <Peripherals info={info} live={live} />}
-      {tab === 4 && <Monitor c={c} live={live} />}
+      {tab === 4 && <Monitor c={saved} live={live} />}
       {test && (
         <Test
           c={c}
@@ -1755,12 +2084,14 @@ function App({ info }) {
         {online ? "本地服务正常" : "本地服务断开"}
         <span>直播 · {live.source}</span>
         <span>
-          {d.until > now
-            ? "DG-LAB 已授权 " +
-              Math.ceil((d.until - now) / 1000) +
-              " 秒  A/B " +
-              d.levels.join("/")
-            : "DG-LAB 已锁定"}
+          {d.bleSession
+            ? "DG-LAB 蓝牙已授权 · A/B " + d.levels.join("/")
+            : d.until > now
+              ? "DG-LAB 已授权 " +
+                Math.ceil((d.until - now) / 1000) +
+                " 秒  A/B " +
+                d.levels.join("/")
+              : "DG-LAB 已锁定"}
         </span>
         {demo && <button onClick={() => preview(null)}>模拟预览 ×</button>}
         <span className="grow" />

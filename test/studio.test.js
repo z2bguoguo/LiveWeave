@@ -148,3 +148,56 @@ test("更新包校验和启动时版本选择", (t) => {
     writeFileSync(join(next, file), "");
   assert.equal(selectBuild(root), next);
 });
+import { fieldHelp, optionHelp } from "../help.js";
+import { peripherals, functionNames, manualButtons } from "../public/schema.js";
+import { waves } from "../device.js";
+test("每个节点字段、端口与下拉选项均具备专属说明", () => {
+  for (const type in spec) {
+    const d = spec[type][2];
+    const variants =
+      type === "event"
+        ? Object.keys(events).map((event) => ({ event }))
+        : type === "device"
+          ? Object.keys(peripherals.dg.actions).map((action) => ({
+              ...d,
+              action,
+            }))
+          : [d];
+    for (const data of variants) {
+      for (const key of inputFields(type, data))
+        assert.ok(fieldHelp(type, data, key), type + " " + key);
+      for (const key of outputFields(type, data))
+        assert.doesNotMatch(
+          String(fieldHelp(type, data, key, true)),
+          /undefined/,
+          type + " " + key,
+        );
+    }
+  }
+  for (const [k, items] of Object.entries({
+    group: eventGroups,
+    event: events,
+    func: functionNames,
+    op: operatorNames,
+    wave: waves,
+    action: peripherals.dg.actions,
+    family: peripherals,
+    scope: { page: 1, global: 1 },
+    channel: { A: 1, B: 1 },
+    method: { 移除首行: 1, 移除尾行: 1, 清空: 1, 反转: 1 },
+  }))
+    for (const [v, label] of Object.entries(items))
+      assert.ok(optionHelp(k, v, label), k + " " + v);
+});
+test("旧手动按钮迁移后重命名、蓝图换序保持独立绑定", () => {
+  const c = structuredClone(initial);
+  c.flows.push(structuredClone(c.flows[0]));
+  for (const f of c.flows) f.nodes[0].data.event = "manual";
+  migrate(c);
+  validate(c);
+  const [a, b] = manualButtons(c);
+  assert.notEqual(a.id, b.id);
+  a.node.data.buttonName = "下一位";
+  c.flows.reverse();
+  assert.equal(manualButtons(c).find((x) => x.id === a.id).name, "下一位");
+});

@@ -2,7 +2,10 @@ import { WebSocketServer } from "ws";
 import { randomUUID } from "node:crypto";
 import { COYOTE_WAVEFORMS } from "dglab-kit";
 export const waves = Object.fromEntries(
-  Object.entries(COYOTE_WAVEFORMS).map(([key, v]) => [key, v.label.cn]),
+  Object.entries(COYOTE_WAVEFORMS).map(([key, v]) => [
+    key,
+    { label: v.label.cn, frames: v.raw.length },
+  ]),
 );
 export function device(
   server,
@@ -148,12 +151,15 @@ export function device(
         slots.push({
           id: p.id + "/" + s,
           name: "V" + p.v + " · " + (d.name || s) + " · " + p.id.slice(0, 5),
+          ble: !!p.ble,
           props: d.props,
           hasDevice: d.slotState?.hasDevice,
         });
     return {
       slots,
       until,
+      armed: !!selected,
+      bleSession: !!selected?.p.ble,
       cap,
       levels: [...levels],
       target: selected?.id,
@@ -181,8 +187,12 @@ export function device(
     if (!p?.slots.has(s)) throw Error("请先配对并选择设备");
     selected = { p, s, id };
     cap = max;
-    report(p, "info", "armed", { cap, seconds: 300 });
-    until = Date.now() + 300000;
+    until = p.ble ? null : Date.now() + 300000;
+    report(p, "info", "armed", {
+      cap,
+      seconds: p.ble ? null : 300,
+      session: p.ble,
+    });
     clear(0);
     clear(1);
   }
@@ -195,7 +205,8 @@ export function device(
       wave,
       armed: !!selected,
     });
-    if (!selected || Date.now() >= until) throw Error("设备未授权或授权已过期");
+    if (!selected || (until !== null && Date.now() >= until))
+      throw Error("设备未授权或授权已过期");
     const { p, s } = selected,
       c = channel === "B" ? 1 : 0;
     if (!["A", "B"].includes(channel)) throw Error("无效通道");
@@ -227,7 +238,7 @@ export function device(
         v3(p, "clear-" + (c + 1));
         clearInterval(pulseTimers[c]);
         const next = () => {
-          if (selected?.p !== p || Date.now() >= until)
+          if (selected?.p !== p || (until !== null && Date.now() >= until))
             return clearInterval(pulseTimers[c]);
           v3(p, "pulse-" + channel + ":" + JSON.stringify(v.splice(0, 10)));
           if (!v.length) clearInterval(pulseTimers[c]);
@@ -541,7 +552,7 @@ export function device(
     });
   });
   const expiry = setInterval(() => {
-    if (until && Date.now() >= until) stop();
+    if (selected && until !== null && Date.now() >= until) stop();
   }, 250).unref();
   const beat = setInterval(() => {
     const now = Date.now();
@@ -570,9 +581,15 @@ export function device(
     command,
     arm,
     stop,
+    resetOutputs() {
+      if (!selected?.p.ble) return stop();
+      clear(0);
+      clear(1);
+    },
     rotate() {
-      stop();
+      if (!selected?.p.ble) stop();
       for (const p of peers.values()) {
+        if (p.ble) continue;
         p.cause = "pairing_rotated";
         p.ws.close(1000, "pairing_rotated");
       }

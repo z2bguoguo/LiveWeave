@@ -117,6 +117,10 @@ for (const v of [3, 4])
     const op = { action: "增加", value: 99, ms: 200, channel: "A" };
     assert.throws(() => dg.command(op));
     dg.arm(dg.status().slots[0].id, 5);
+    assert.ok(
+      dg.status().until > Date.now() &&
+        dg.status().until <= Date.now() + 300000,
+    );
     dg.command(op);
     assert.deepEqual(dg.status().levels, [5, 0]);
     await until(() =>
@@ -158,7 +162,21 @@ test("local BLE bridge requires localhost origin, relays both channels and clear
     ws.send(JSON.stringify({ ack: m.at }));
   });
   await once(ws, "open");
+  assert.equal(dg.status().slots[0].ble, true);
   dg.arm(dg.status().slots[0].id, 3);
+  dg.resetOutputs();
+  dg.rotate();
+  assert.equal(dg.status().until, null);
+  assert.equal(dg.status().bleSession, true);
+  assert.equal(dg.status().armed, true);
+  const realNow = Date.now;
+  try {
+    Date.now = () => realNow() + 6 * 3600000;
+    dg.command({ channel: "B", action: "归零", value: 0, ms: 100 });
+    assert.equal(dg.status().armed, true);
+  } finally {
+    Date.now = realNow;
+  }
   dg.command({ channel: "B", action: "设置", value: 8, ms: 1000 });
   dg.command({
     channel: "B",
@@ -173,4 +191,11 @@ test("local BLE bridge requires localhost origin, relays both channels and clear
   dg.stop();
   for (let i = 0; i < 30 && frames.at(-1)?.levels[1]; i++) await wait(15);
   assert.deepEqual(frames.at(-1).levels, [0, 0]);
+  assert.equal(dg.status().armed, false);
+  assert.equal(dg.status().slots.length, 1);
+  dg.arm(dg.status().slots[0].id, 3);
+  ws.close();
+  await once(ws, "close");
+  for (let i = 0; i < 25 && dg.status().armed; i++) await wait(10);
+  assert.equal(dg.status().armed, false);
 });

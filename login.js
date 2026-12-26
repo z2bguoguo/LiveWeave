@@ -3,7 +3,13 @@ import { randomUUID } from "node:crypto";
 const loginUrl =
   "https://passport.bilibili.com/login?gourl=https%3A%2F%2Fwww.bilibili.com%2F";
 const liveUrl = "https://api.live.bilibili.com/";
-const allowed = new Set(["SESSDATA", "DedeUserID", "buvid3", "buvid4"]);
+const allowed = new Set([
+  "SESSDATA",
+  "bili_jct",
+  "DedeUserID",
+  "buvid3",
+  "buvid4",
+]);
 
 async function launch() {
   const { chromium } = await import("playwright-core");
@@ -40,7 +46,11 @@ function sessionHeader(items) {
       continue;
     jar.set(name, value);
   }
-  if (!jar.has("SESSDATA") || !/^\d+$/.test(jar.get("DedeUserID") || ""))
+  if (
+    !jar.has("SESSDATA") ||
+    !jar.has("bili_jct") ||
+    !/^\d+$/.test(jar.get("DedeUserID") || "")
+  )
     return "";
   return Array.from(jar, ([name, value]) => name + "=" + value).join("; ");
 }
@@ -98,7 +108,13 @@ export function loginSession(open = launch, journal) {
     if (p.phase === "waiting" && !p.checking) {
       p.checking = true;
       try {
-        const value = sessionHeader(await p.context.cookies(liveUrl));
+        const items = await p.context.cookies(liveUrl);
+        const value = sessionHeader(items);
+        if (!value && items.some((c) => c.name === "SESSDATA")) {
+          p.partialSince ??= Date.now();
+          if (Date.now() - p.partialSince > 20000)
+            await finish(p, "incomplete");
+        }
         if (value && p === current && p.phase === "waiting") {
           cookie = value;
           await finish(p, "success");
