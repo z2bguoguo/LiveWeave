@@ -1,0 +1,1230 @@
+import React, {
+  useState as use,
+  useEffect as effect,
+  useRef as ref,
+  useContext,
+  createContext,
+} from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ReactFlow,
+  Controls,
+  Background,
+  Handle,
+  Position,
+  applyNodeChanges,
+  applyEdgeChanges,
+  addEdge,
+  MarkerType,
+} from "@xyflow/react";
+import {
+  Workflow,
+  PanelsTopLeft,
+  Radio,
+  Activity,
+  Plus,
+  Save,
+  Square,
+  Play,
+  Trash2,
+  Copy,
+  Download,
+  Upload,
+  Search,
+  ChevronRight,
+  Layers,
+  Keyboard,
+  FlaskConical,
+  X,
+  Maximize2,
+  AudioLines,
+  Settings2,
+} from "lucide-react";
+import "@xyflow/react/dist/style.css";
+import "./theme.css";
+import {
+  spec,
+  events,
+  ops,
+  widget,
+  example,
+  validEdge,
+  flowPorts,
+  sockets,
+  isPure,
+} from "./public/schema.js";
+import { render, empty, validate } from "./engine.js";
+import { bluetooth } from "./ble.js";
+const $ = (id) => document.getElementById(id),
+  uid = () => crypto.randomUUID(),
+  ctx = createContext(null);
+const json = (x) => JSON.stringify(x, null, 2);
+const api = async (path, b = {}) => {
+  const res = await fetch("/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(b),
+  });
+  const d = await res.json();
+  if (!res.ok) throw Error(d.error || "请求失败");
+  return d;
+};
+let toastTimer;
+function toast(s) {
+  const el = $("toast");
+  if (!el) return;
+  el.textContent = s;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), 3800);
+}
+window.addEventListener("unhandledrejection", (e) => toast(e.reason.message));
+const titles = {
+  next: "执行",
+  yes: "是",
+  no: "否",
+  user: "用户名",
+  uid: "用户 ID",
+  text: "文本",
+  gift: "礼物名",
+  price: "价格",
+  count: "数量",
+  value: "数值",
+  type: "事件类型",
+  cmd: "命令",
+  raw: "原始数据",
+  out: "结果",
+  a: "A",
+  b: "B",
+  condition: "条件",
+  ms: "毫秒",
+  name: "名称",
+  action: "操作",
+  channel: "通道",
+  wave: "波形",
+  func: "函数",
+  method: "操作",
+  template: "模板",
+  limit: "最大行数",
+  percent: "概率 %",
+  op: "运算符",
+  path: "字段路径",
+  event: "触发事件",
+  key: "快捷键",
+};
+const categories = ["事件触发器", "逻辑与运算", "执行输出"],
+  colors = ["#ff846e", "#aa95ff", "#3dd5c5"],
+  dataColor = "#78bafa";
+const entries = (o) =>
+  Array.isArray(o) ? o.map((k) => [k, k]) : Object.entries(o);
+function Input({ value, on, options, ...rest }) {
+  const p = {
+    value: value ?? "",
+    onChange: (e) =>
+      on(rest.type === "number" ? +e.target.value : e.target.value),
+    ...rest,
+  };
+  return options ? (
+    <select {...p}>
+      {entries(options).map(([k, v]) => (
+        <option value={k} key={k}>
+          {v}
+        </option>
+      ))}
+    </select>
+  ) : (
+    <input {...p} />
+  );
+}
+const field = (
+  obj,
+  set,
+  k,
+  label,
+  options,
+  type = typeof obj[k] === "number" ? "number" : "text",
+) => (
+  <label key={k}>
+    {label}
+    <Input
+      value={obj[k]}
+      on={(v) => set({ ...obj, [k]: v })}
+      options={options}
+      type={type}
+    />
+  </label>
+);
+function combo(e) {
+  const k = e.code.replace(/^(Key|Digit)/, "");
+  if (!/^(F[1-9]|F1[0-2]|[A-Z0-9])$/.test(k)) return;
+  return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", k]
+    .filter(Boolean)
+    .join("+");
+}
+function Block({ id, type, data: d }) {
+  const { edit, waves, flow } = useContext(ctx),
+    [title, cat, fields, outputs] = spec[type];
+  const options = {
+    event: events,
+    op: ops,
+    func: [
+      "round",
+      "abs",
+      "floor",
+      "ceil",
+      "sqrt",
+      "len",
+      "lower",
+      "upper",
+      "num",
+      "str",
+      "not",
+      "random",
+    ],
+    method: ["移除首行", "移除尾行", "反转", "清空"],
+    action: ["波形", "增加", "减少", "设置", "临时", "归零", "清除"],
+    channel: ["A", "B"],
+    wave: waves,
+  };
+  const keys =
+    type === "event"
+      ? [
+          "event",
+          ...({ timer: ["ms"], key: ["key"], raw: ["cmd"] }[d.event] || []),
+        ]
+      : Object.keys(fields);
+  const port = (k, right = true) => {
+    const exec = flowPorts.includes(k) || k === "in";
+    return (
+      <Handle
+        id={k}
+        type={right ? "source" : "target"}
+        position={right ? Position.Right : Position.Left}
+        className={exec ? "exec" : ""}
+      />
+    );
+  };
+  return (
+    <div className="block" style={{ "--tone": colors[cat] }}>
+      <strong>
+        {type !== "event" && !isPure(type) && port("in", false)}
+        <i />
+        {type === "event" ? events[d.event] : title}
+        <small>{["EVENT", "LOGIC", "ACTION"][cat]}</small>
+      </strong>
+      {keys.map((k) => {
+        const linked = flow.edges.some(
+          (e) => e.target === id && e.targetHandle === k,
+        );
+        return (
+          <section key={k}>
+            {sockets.includes(k) && type !== "event" && port(k, false)}
+            {titles[k]}
+            {k === "key" ? (
+              <input
+                className="nodrag"
+                value={d.key || ""}
+                placeholder="点击后按组合键"
+                readOnly
+                onKeyDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (combo(e)) edit(id, { key: combo(e) });
+                }}
+              />
+            ) : linked ? (
+              <em>已连接</em>
+            ) : (
+              <Input
+                className="nodrag nowheel"
+                options={options[k]}
+                value={d[k]}
+                on={(v) =>
+                  edit(
+                    id,
+                    k === "event"
+                      ? { event: v, ms: "5000", key: "Ctrl+Alt+K", cmd: "" }
+                      : { [k]: v },
+                  )
+                }
+              />
+            )}
+          </section>
+        );
+      })}
+      {outputs.map((k) => (
+        <section className="out" key={k}>
+          {titles[k]}
+          {port(k)}
+        </section>
+      ))}
+    </div>
+  );
+}
+const nodeTypes = Object.fromEntries(Object.keys(spec).map((k) => [k, Block]));
+function Blueprint({ c, set, idx, setIdx, waves, onTest }) {
+  const [search, filter] = use(""),
+    rf = ref(null),
+    flow = c.flows[idx];
+  const update = (patch) =>
+    set((old) => ({
+      ...old,
+      flows: old.flows.map((f, i) =>
+        i === idx
+          ? { ...f, ...(typeof patch === "function" ? patch(f) : patch) }
+          : f,
+      ),
+    }));
+  const edit = (id, d) =>
+    update((f) => ({
+      nodes: f.nodes.map((n) =>
+        n.id === id ? { ...n, data: { ...n.data, ...d } } : n,
+      ),
+    }));
+  function insert(type, e) {
+    const pos = rf.current.screenToFlowPosition(
+      e
+        ? { x: e.clientX, y: e.clientY }
+        : { x: innerWidth * 0.54, y: innerHeight * 0.46 },
+    );
+    const n = {
+      id: uid(),
+      position: { x: pos.x - 90, y: pos.y - 40 },
+      type,
+      data: type === "event" ? { event: "chat" } : { ...spec[type][2] },
+    };
+    update({ nodes: [...flow.nodes, n] });
+  }
+  function add(copy) {
+    set({
+      ...c,
+      flows: [
+        ...c.flows,
+        copy
+          ? {
+              ...structuredClone(flow),
+              name: flow.name + " 副本",
+              enabled: false,
+            }
+          : {
+              name: "新蓝图 " + (c.flows.length + 1),
+              enabled: true,
+              nodes: example().nodes.slice(0, 1),
+              edges: [],
+            },
+      ],
+    });
+    setIdx(c.flows.length);
+  }
+  return (
+    <main className="split">
+      <aside>
+        <div className="line">
+          <h3>我的蓝图</h3>
+          <button title="新建蓝图" onClick={() => add(false)}>
+            <Plus />
+          </button>
+        </div>
+        <div className="flows">
+          {c.flows.map((f, i) => (
+            <button
+              className={idx === i ? "active" : ""}
+              key={i}
+              onClick={() => setIdx(i)}
+            >
+              <i style={{ background: f.enabled ? colors[2] : "#666" }} />
+              {f.name}
+              <ChevronRight />
+            </button>
+          ))}
+        </div>
+        <hr />
+        <h3>节点库</h3>
+        <div className="search">
+          <Search />
+          <Input value={search} on={filter} placeholder="搜索节点" />
+        </div>
+        {categories.map((cat, i) => (
+          <div key={cat}>
+            <h4 style={{ color: colors[i] }}>{cat}</h4>
+            {Object.entries(spec)
+              .filter(([k, [name, t]]) => t === i && name.includes(search))
+              .map(([k, [name]]) => (
+                <button
+                  className="item"
+                  draggable
+                  onDragStart={(e) => e.dataTransfer.setData("node", k)}
+                  key={k}
+                  onClick={() => insert(k)}
+                >
+                  <Plus />
+                  {name}
+                </button>
+              ))}
+          </div>
+        ))}
+      </aside>
+      <div className="workspace">
+        <div className="bar">
+          <Workflow />
+          <Input value={flow.name} on={(name) => update({ name })} />
+          <label className="inline">
+            <input
+              type="checkbox"
+              checked={flow.enabled}
+              onChange={(e) => update({ enabled: e.target.checked })}
+            />
+            启用
+          </label>
+          <button title="复制蓝图" onClick={() => add(true)}>
+            <Copy />
+          </button>
+          <button
+            title="删除蓝图"
+            disabled={c.flows.length === 1}
+            onClick={() => {
+              if (confirm("删除当前蓝图？")) {
+                set({ ...c, flows: c.flows.filter((_, i) => i !== idx) });
+                setIdx(0);
+              }
+            }}
+          >
+            <Trash2 />
+          </button>
+          <span className="grow" />
+          <small>拖入节点 · 选中后按 Delete 删除</small>
+          <button className="purple" onClick={onTest}>
+            <FlaskConical />
+            模拟运行
+          </button>
+        </div>
+        <div
+          className="grow"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            const k = e.dataTransfer.getData("node");
+            if (Object.hasOwn(spec, k)) insert(k, e);
+          }}
+        >
+          <ctx.Provider value={{ edit, waves, flow }}>
+            <ReactFlow
+              key={idx}
+              nodes={flow.nodes}
+              nodeTypes={nodeTypes}
+              edges={flow.edges.map((l) => {
+                const exec = flowPorts.includes(l.sourceHandle),
+                  color =
+                    l.sourceHandle === "yes"
+                      ? colors[2]
+                      : l.sourceHandle === "no"
+                        ? colors[0]
+                        : exec
+                          ? "#ddddea"
+                          : dataColor;
+                return {
+                  ...l,
+                  style: { stroke: color, strokeWidth: exec ? 2.6 : 2 },
+                  markerEnd: exec
+                    ? { type: MarkerType.ArrowClosed, color }
+                    : undefined,
+                };
+              })}
+              fitView
+              fitViewOptions={{ padding: 0.1, maxZoom: 1.1 }}
+              minZoom={0.18}
+              colorMode="dark"
+              onInit={(r) => (rf.current = r)}
+              deleteKeyCode={["Backspace", "Delete"]}
+              onNodesChange={(ch) =>
+                update((f) => ({ nodes: applyNodeChanges(ch, f.nodes) }))
+              }
+              onEdgesChange={(ch) =>
+                update((f) => ({ edges: applyEdgeChanges(ch, f.edges) }))
+              }
+              isValidConnection={(l) => validEdge(flow.nodes, l)}
+              onConnect={(l) =>
+                update((f) => ({
+                  edges: addEdge(
+                    l,
+                    f.edges.filter((e) =>
+                      flowPorts.includes(l.sourceHandle)
+                        ? e.source !== l.source ||
+                          e.sourceHandle !== l.sourceHandle
+                        : e.target !== l.target ||
+                          e.targetHandle !== l.targetHandle,
+                    ),
+                  ),
+                }))
+              }
+            >
+              <Background gap={22} size={1.25} color="#404455" />
+              <Controls showInteractive={false} />
+            </ReactFlow>
+          </ctx.Provider>
+        </div>
+        <footer>
+          <span>▷ 执行线</span>
+          <span style={{ color: dataColor }}>● 数据线</span>
+          <span>
+            {flow.nodes.length} 个节点 · {flow.edges.length} 条连线
+          </span>
+          <span className="grow" />
+          滚轮缩放 · 拖动空白处平移
+        </footer>
+      </div>
+    </main>
+  );
+}
+function rgba(hex, pct) {
+  return (
+    hex +
+    Math.max(0, Math.min(255, Math.round(pct * 2.55)))
+      .toString(16)
+      .padStart(2, "0")
+  );
+}
+function Stage({ c, state, scale = 1, active, drag }) {
+  const data = { ...state, e: state.last, now: Date.now() };
+  const text = (s, o) => {
+    try {
+      return render(s, o);
+    } catch {
+      return "表达式错误";
+    }
+  };
+  return (
+    <div
+      className="stage"
+      style={{
+        width: c.width,
+        height: c.height,
+        transform: "scale(" + scale + ")",
+        background: rgba(c.background, c.alpha),
+      }}
+    >
+      {c.widgets.map((w, i) => {
+        if (!drag && state.visible[w.id] === false) return null;
+        let content = Object.hasOwn(state.labels, w.id)
+          ? String(state.labels[w.id])
+          : text(w.text, data);
+        if (w.kind === "列表")
+          content = (
+            Array.isArray(state.lists[w.list]) ? state.lists[w.list] : []
+          ).map((row, j) => (
+            <div key={j} style={{ paddingBottom: w.gap }}>
+              {text(w.text, { ...data, row, index: j + 1 })}
+            </div>
+          ));
+        if (w.kind === "进度条")
+          content = (
+            <div
+              style={{
+                background: w.accent,
+                width:
+                  Math.min(100, Math.max(0, (100 * Number(content)) / w.max)) +
+                  "%",
+                height: "100%",
+                borderRadius: w.radius,
+              }}
+            />
+          );
+        if (w.kind === "矩形") content = null;
+        if (w.kind === "时钟") content = new Date().toLocaleTimeString("zh-CN");
+        return (
+          <div
+            key={i}
+            onPointerDown={drag ? (e) => drag(e, i) : undefined}
+            style={{
+              position: "absolute",
+              cursor: drag ? "move" : "default",
+              left: w.x,
+              top: w.y,
+              width: w.w,
+              height: w.h,
+              transform: "rotate(" + w.rotate + "deg)",
+              opacity: w.opacity / 100,
+              color: w.color,
+              background: rgba(w.bg, w.alpha),
+              fontFamily: w.font,
+              fontWeight: w.weight,
+              fontSize: w.size,
+              borderRadius: w.radius,
+              textAlign: w.align,
+              padding: w.padding,
+              outline: active === i ? "3px solid #a493ff" : "",
+              overflow: "hidden",
+              whiteSpace: "pre-wrap",
+              overflowWrap: "anywhere",
+            }}
+          >
+            {content}
+            {active === i && (
+              <b
+                className="corner"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  drag(e, i, true);
+                }}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+function screenScale(c) {
+  return Math.min(innerWidth / c.width, innerHeight / c.height);
+}
+function Designer({ c, set, state }) {
+  const [i, select] = use(0),
+    box = ref(),
+    [scale, zoom] = use(0.5),
+    w = c.widgets[i];
+  effect(() => {
+    const ro = new ResizeObserver(([{ contentRect: r }]) =>
+      zoom(Math.min((r.width - 40) / c.width, (r.height - 40) / c.height)),
+    );
+    ro.observe(box.current);
+    return () => ro.disconnect();
+  }, [c.width, c.height]);
+  const change = (w, j = i) =>
+    set((old) => ({
+      ...old,
+      widgets: old.widgets.map((x, k) => (k === j ? w : x)),
+    }));
+  function drag(e, j, resize) {
+    select(j);
+    const w = c.widgets[j],
+      x = e.clientX,
+      y = e.clientY;
+    window.onpointermove = (p) => {
+      const dx = Math.round((p.clientX - x) / scale),
+        dy = Math.round((p.clientY - y) / scale);
+      change(
+        resize
+          ? { ...w, w: Math.max(20, w.w + dx), h: Math.max(20, w.h + dy) }
+          : { ...w, x: w.x + dx, y: w.y + dy },
+        j,
+      );
+    };
+    window.onpointerup = () => (window.onpointermove = null);
+  }
+  function add(kind, base = widget) {
+    const n = c.widgets.length;
+    const o = {
+      ...base,
+      kind,
+      id: "box" + uid().slice(0, 5),
+      x: base.x + 40,
+      y: base.y + 60,
+      text:
+        base !== widget
+          ? base.text
+          : kind === "列表"
+            ? "{{index}}   {{row.text}}"
+            : kind === "进度条"
+              ? "{{v.total || 0}}"
+              : "{{e.user}}  {{e.text}}",
+      h: kind === "列表" ? 320 : base.h,
+    };
+    set({ ...c, widgets: [...c.widgets, o] });
+    select(n);
+  }
+  const f = (k, l, o, t) => field(w, change, k, l, o, t);
+  return (
+    <main className="split">
+      <aside>
+        <h3>画布设置</h3>
+        <div className="pair">
+          {field(c, set, "width", "宽度")}
+          {field(c, set, "height", "高度")}
+          {field(c, set, "background", "底色", null, "color")}
+          {field(c, set, "alpha", "不透明度 %")}
+        </div>
+        <hr />
+        <h3>添加组件</h3>
+        <div className="pair">
+          {["文本", "列表", "进度条", "时钟", "矩形"].map((k) => (
+            <button key={k} onClick={() => add(k)}>
+              <Plus />
+              {k}
+            </button>
+          ))}
+        </div>
+        <hr />
+        <h3>图层</h3>
+        {c.widgets.map((v, j) => (
+          <button
+            key={j}
+            className={"item " + (i === j ? "active" : "")}
+            onClick={() => select(j)}
+          >
+            <Layers />
+            {v.id}
+          </button>
+        ))}
+      </aside>
+      <div className="workspace">
+        <div className="bar">
+          <span>OBS 浏览器源</span>
+          <button
+            onClick={() =>
+              navigator.clipboard
+                .writeText(location.origin + "/overlay")
+                .then(() => toast("已复制展示地址"))
+            }
+          >
+            <Copy />
+            复制地址
+          </button>
+          <a href="/overlay" target="_blank">
+            打开展示页 ↗
+          </a>
+          <span className="grow" />
+          {Math.round(scale * 100)}%
+        </div>
+        <div className="preview" ref={box}>
+          <div
+            className="check"
+            style={{ width: c.width * scale, height: c.height * scale }}
+          >
+            <Stage c={c} state={state} scale={scale} active={i} drag={drag} />
+          </div>
+        </div>
+        <footer>拖动组件移动位置 · 右下角调整尺寸 · 棋盘格表示透明区域</footer>
+      </div>
+      <aside className="right">
+        {w && (
+          <>
+            <h3>{w.kind}属性</h3>
+            {f("id", "组件名称")}
+            {w.kind === "列表" && f("list", "列表变量")}
+            <label>
+              内容或行模板
+              <textarea
+                value={w.text}
+                onChange={(e) => change({ ...w, text: e.target.value })}
+              />
+            </label>
+            <div className="pair">
+              {Object.entries({
+                x: "X",
+                y: "Y",
+                w: "宽度",
+                h: "高度",
+                size: "字号",
+                weight: "字重",
+                padding: "内边距",
+                radius: "圆角",
+                alpha: "背景不透明 %",
+                opacity: "整体不透明 %",
+                rotate: "旋转 °",
+                gap: "行间距",
+              }).map(([k, l]) => f(k, l))}
+              {f("color", "文字", null, "color")}
+              {f("bg", "背景", null, "color")}
+              {w.kind === "进度条" && (
+                <>
+                  {f("max", "最大值")}
+                  {f("accent", "填充", null, "color")}
+                </>
+              )}
+            </div>
+            {f("font", "字体")}
+            {f("align", "对齐", { left: "左", center: "中", right: "右" })}
+            <div className="line">
+              <button
+                onClick={() => {
+                  set({
+                    ...c,
+                    widgets: [...c.widgets.filter((_, j) => j !== i), w],
+                  });
+                  select(c.widgets.length - 1);
+                }}
+              >
+                置顶
+              </button>
+              <button onClick={() => add(w.kind, w)}>
+                <Copy />
+              </button>
+              <button
+                onClick={() => {
+                  set({ ...c, widgets: c.widgets.filter((_, j) => j !== i) });
+                  select(0);
+                }}
+              >
+                <Trash2 />
+              </button>
+            </div>
+          </>
+        )}
+      </aside>
+    </main>
+  );
+}
+let disconnectBLE;
+function Connect({ info, live }) {
+  const [o, form] = use({
+      mode: "web",
+      room: "",
+      cookie: "",
+      app: "",
+      code: "",
+      id: "",
+      secret: "",
+    }),
+    [ip, net] = use(info.ips[0]),
+    [v, ver] = use(4),
+    [qr, image] = use(""),
+    [id, choose] = use(""),
+    [cap, limit] = use(5),
+    [ble, report] = use("");
+  const d = live.state.device;
+  const refresh = () => api("qr", { ip, v }).then((r) => image(r.qr));
+  effect(() => {
+    refresh();
+  }, [ip, v]);
+  const f = (k, l, t) => field(o, form, k, l, null, t);
+  return (
+    <main className="scroll">
+      <div className="cards">
+        <article>
+          <h2>
+            <Radio />
+            哔哩哔哩直播
+          </h2>
+          <p>{live.source}</p>
+          {field(o, form, "mode", "连接方式", {
+            web: "网页弹幕 · 无需开发者 Token",
+            open: "直播开放平台",
+          })}
+          {o.mode === "web" ? (
+            <>
+              {f("room", "直播间号")}
+              {f("cookie", "本人 Cookie（可选）", "password")}
+              <p>
+                优先尝试游客连接。部分房间可能限制游客接入或隐藏用户名。登录信息只在当前进程使用。
+              </p>
+            </>
+          ) : (
+            <>
+              {f("app", "项目 ID")}
+              {f("code", "主播身份码", "password")}
+              {f("id", "Access Key ID")}
+              {f("secret", "Access Key Secret", "password")}
+            </>
+          )}
+          <div className="line">
+            <button className="purple" onClick={() => api("connect", o)}>
+              连接直播间
+            </button>
+            <button onClick={() => api("disconnect")}>断开</button>
+          </div>
+          <hr />
+          <h3>
+            <Keyboard /> 快捷键服务
+          </h3>
+          <p>
+            {live.keys.length
+              ? "全局已注册 " + live.keys.join("、")
+              : "网页前台可用 · Windows 全局注册状态见日志"}
+          </p>
+          <p>
+            在蓝图的事件节点中选择快捷键，点击键位框后按组合键。Ctrl+Alt+F12
+            保留为急停。
+          </p>
+        </article>
+        <article>
+          <h2>DG-LAB · 手机扫码</h2>
+          {field({ ip }, (x) => net(x.ip), "ip", "局域网网卡", info.ips)}
+          <label>
+            连接协议
+            <Input
+              value={v}
+              options={{ 3: "V3 兼容模式", 4: "V4 多设备" }}
+              on={(x) => ver(+x)}
+            />
+          </label>
+          {qr && <img src={qr} width="235" />}
+          <p>手机和电脑连接同一局域网。在 App 中扫描，勿将二维码展示给观众。</p>
+          <button
+            onClick={async () => {
+              await api("rotate");
+              refresh();
+            }}
+          >
+            断开配对并更换二维码
+          </button>
+        </article>
+        <article>
+          <h2>蓝牙直连</h2>
+          <p>
+            请使用 Edge / Chrome，关闭手机对设备的占用，并保持本管理页打开。
+          </p>
+          <div className="line">
+            {[2, 3].map((k) => (
+              <button
+                key={k}
+                onClick={async () => {
+                  if (disconnectBLE) await disconnectBLE();
+                  disconnectBLE = await bluetooth(k, report);
+                }}
+              >
+                郊狼 {k}.0
+              </button>
+            ))}
+            <button onClick={() => disconnectBLE?.()}>断开</button>
+          </div>
+          <p>{ble}</p>
+          <hr />
+          <h2>设备授权</h2>
+          <label>
+            目标设备
+            <Input
+              value={id}
+              options={{
+                "": "选择已连接的设备",
+                ...Object.fromEntries(
+                  (d.slots || []).map((x) => [x.id, x.name]),
+                ),
+              }}
+              on={choose}
+            />
+          </label>
+          <label>
+            软件强度上限
+            <Input type="number" value={cap} on={limit} />
+          </label>
+          <p>
+            强度与波形分别配置。请先在设备端设置限制，保持物理开关可用。软件急停依赖连接，断线时请立即在设备端停止。
+          </p>
+          <button
+            className="red"
+            onClick={() => {
+              if (confirm("允许已启用的蓝图控制所选设备 5 分钟？"))
+                api("arm", { id, cap });
+            }}
+          >
+            授权 5 分钟
+          </button>
+          <pre>{json(d.slots)}</pre>
+        </article>
+      </div>
+    </main>
+  );
+}
+function Monitor({ c, live }) {
+  const [vars, input] = use(json(live.state.v)),
+    [value, change] = use(1);
+  return (
+    <main className="scroll">
+      <div className="cards">
+        <article>
+          <h2>运行控制</h2>
+          <label>
+            手动触发值
+            <Input type="number" value={value} on={change} />
+          </label>
+          {c.flows.map((f, i) =>
+            f.nodes
+              .filter((n) => n.type === "event" && n.data.event === "manual")
+              .map((n) => (
+                <button
+                  key={i + n.id}
+                  onClick={() => api("manual", { i, id: n.id, value })}
+                >
+                  <Play />
+                  {f.name}
+                </button>
+              )),
+          )}
+          <h3>持久变量</h3>
+          <pre>{json(live.state.v)}</pre>
+          <textarea value={vars} onChange={(e) => input(e.target.value)} />
+          <div className="line">
+            <button onClick={() => input(json(live.state.v))}>重新读取</button>
+            <button onClick={async () => api("state", { v: JSON.parse(vars) })}>
+              覆盖变量
+            </button>
+          </div>
+          <hr />
+          <button
+            className="red"
+            onClick={() =>
+              confirm("清空变量、列表及组件覆盖值？") && api("reset")
+            }
+          >
+            清空运行数据
+          </button>
+        </article>
+        <article>
+          <h2>列表管理</h2>
+          {Object.entries(live.state.lists).map(([name, a]) => (
+            <div key={name}>
+              <h3>
+                {name} · {a.length}
+              </h3>
+              {a.map((r, index) => (
+                <div className="line" key={index}>
+                  {r.text}
+                  <button onClick={() => api("queue", { name, index })}>
+                    <X />
+                  </button>
+                </div>
+              ))}
+              <button onClick={() => api("queue", { name, clear: true })}>
+                清空列表
+              </button>
+            </div>
+          ))}
+          <hr />
+          <h3>最近事件</h3>
+          <pre>{json(live.state.last)}</pre>
+        </article>
+        <article>
+          <h2>运行日志</h2>
+          {live.logs.map((l, i) => (
+            <p key={i}>{l}</p>
+          ))}
+        </article>
+      </div>
+    </main>
+  );
+}
+function Test({ c, close, preview }) {
+  const [body, change] = use(
+      json({
+        type: "chat",
+        user: "星野",
+        text: "我要排队",
+        uid: "101",
+        count: 1,
+        price: 0,
+        raw: {},
+      }),
+    ),
+    [d, result] = use();
+  return (
+    <div className="drawer">
+      <div className="line">
+        <h2>模拟运行</h2>
+        <button onClick={close}>
+          <X />
+        </button>
+      </div>
+      <p>读取当前草稿。跳过等待，仅记录设备指令，不写入正式数据。</p>
+      <textarea
+        rows={10}
+        value={body}
+        onChange={(e) => change(e.target.value)}
+      />
+      <button
+        className="purple"
+        onClick={async () =>
+          result(await api("test", { e: JSON.parse(body), config: c }))
+        }
+      >
+        <Play />
+        运行测试
+      </button>
+      {d && (
+        <>
+          <button onClick={() => preview(d.preview)}>预览展示页</button>
+          <pre>{json(d)}</pre>
+        </>
+      )}
+      <hr />
+      <h3>表达式与模板</h3>
+      <p>
+        数据输入支持数字、带引号的字符串、三元条件和函数。连线优先于手填值。
+      </p>
+      <pre>
+        {
+          'e.user  e.raw.data  e.count\nv.total  local.temp  lists.queue\nclamp(e.count * 2, 0, 5)\ncontains(e.text, "排队") && e.count > 0\n{{index}}  {{row.text}}  {{row.user}}'
+        }
+      </pre>
+    </div>
+  );
+}
+const tabs = [
+  [Workflow, "蓝图"],
+  [PanelsTopLeft, "展示设计"],
+  [Radio, "连接"],
+  [Activity, "运行台"],
+];
+function App({ info }) {
+  const [c, set] = use(info.config),
+    [idx, index] = use(0),
+    [tab, go] = use(0),
+    [live, update] = use({
+      state: empty(),
+      logs: [],
+      keys: [],
+      source: "未连接",
+    }),
+    [test, testing] = use(false),
+    [demo, preview] = use(null),
+    [saved, save] = use(info.config),
+    [now, tick] = use(Date.now()),
+    [online, network] = use(false);
+  const overlay = location.pathname === "/overlay";
+  effect(() => {
+    const ev = new EventSource("/events");
+    ev.onopen = () => network(true);
+    ev.onerror = () => network(false);
+    ev.onmessage = (e) => update(JSON.parse(e.data));
+    if (overlay)
+      ev.addEventListener("config", async () =>
+        set((await (await fetch("/init")).json()).config),
+      );
+    const timer = setInterval(() => tick(Date.now()), 1000);
+    if (!overlay)
+      window.onkeydown = (e) => {
+        if (e.repeat) return;
+        const key = combo(e);
+        if (key === "Ctrl+Alt+F12") {
+          e.preventDefault();
+          api("halt");
+          return;
+        }
+        if (
+          key &&
+          !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) &&
+          !live.keys.includes(key) &&
+          info.config.flows.some(
+            (f) =>
+              f.enabled &&
+              f.nodes.some((n) => n.data.event === "key" && n.data.key === key),
+          )
+        ) {
+          e.preventDefault();
+          api("key", { key });
+        }
+      };
+    return () => {
+      ev.close();
+      clearInterval(timer);
+    };
+  }, [saved, live.keys.join()]);
+  if (overlay) return <Stage c={c} state={live.state} scale={screenScale(c)} />;
+  const d = live.state.device;
+  async function store() {
+    validate(c);
+    await api("save", c);
+    info.config = c;
+    save(c);
+    toast("配置已保存，设备已锁定");
+  }
+  return (
+    <>
+      <header>
+        <div className="brand">
+          <AudioLines />
+          引力台 <small>BILI DG-LAB</small>
+        </div>
+        <nav>
+          {tabs.map(([Icon, name], i) => (
+            <button
+              className={i === tab ? "active" : ""}
+              key={name}
+              onClick={() => {
+                go(i);
+                testing(false);
+                preview(null);
+              }}
+            >
+              <Icon />
+              {name}
+            </button>
+          ))}
+        </nav>
+        <span className="grow" />
+        <button title="导入配置" onClick={() => $("file").click()}>
+          <Upload />
+        </button>
+        <input
+          hidden
+          type="file"
+          id="file"
+          accept=".json"
+          onChange={async (e) => {
+            const o = JSON.parse(await e.target.files[0].text());
+            validate(o);
+            if (!o.flows.length) throw Error("至少需要一条蓝图");
+            index(0);
+            set(o);
+            go(0);
+            e.target.value = "";
+          }}
+        />
+        <button
+          title="导出配置"
+          onClick={() => {
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob([json(c)]));
+            a.download = "studio.json";
+            a.click();
+            URL.revokeObjectURL(a.href);
+          }}
+        >
+          <Download />
+        </button>
+        <button className="purple" onClick={store}>
+          <Save />
+          {saved === c ? "保存" : "保存更改"}
+        </button>
+        <button className="red" onClick={() => api("halt")}>
+          <Square />
+          急停
+        </button>
+      </header>
+      {tab === 0 && (
+        <Blueprint
+          c={c}
+          set={set}
+          idx={idx}
+          setIdx={index}
+          waves={info.waves}
+          onTest={() => testing(true)}
+        />
+      )}
+      {tab === 1 && <Designer c={c} set={set} state={demo || live.state} />}
+      {tab === 2 && <Connect info={info} live={live} />}
+      {tab === 3 && <Monitor c={c} live={live} />}
+      {test && (
+        <Test
+          c={c}
+          close={() => testing(false)}
+          preview={(s) => {
+            testing(false);
+            go(1);
+            preview(s);
+          }}
+        />
+      )}
+      <div className="status">
+        <i style={{ background: online ? colors[2] : colors[0] }} />
+        {online ? "本地服务正常" : "本地服务断开"}
+        <span>直播 · {live.source}</span>
+        <span>
+          {d.until > now
+            ? "已授权 " +
+              Math.ceil((d.until - now) / 1000) +
+              " 秒  A/B " +
+              d.levels.join("/")
+            : "设备已锁定"}
+        </span>
+        {demo && <button onClick={() => preview(null)}>模拟预览 ×</button>}
+        <span className="grow" />
+        {live.logs[0]}
+        <span>急停 Ctrl + Alt + F12</span>
+      </div>
+      <div hidden id="toast" />
+    </>
+  );
+}
+fetch("/init")
+  .then((r) => r.json())
+  .then((info) => createRoot($("root")).render(<App info={info} />));

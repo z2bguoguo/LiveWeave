@@ -1,0 +1,129 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { once } from "node:events";
+import { setTimeout as wait } from "node:timers/promises";
+import { WebSocket } from "ws";
+import { normalize, signed } from "../bili.js";
+import { strength2, packet3, wave2 } from "../ble.js";
+import { device } from "../device.js";
+import { engine, expr, render, validate, empty } from "../engine.js";
+import { initial, validEdge } from "../public/schema.js";
+test("chat -> compare -> conditional enqueue, templates and state", async () => {
+  validate(initial);
+  const s = empty(),
+    f = initial.flows[0],
+    run = engine(s, () => {});
+  for (const text of ["hello", "我要排队"])
+    await run(f, f.nodes[0], { user: "小雨", text }, {});
+  assert.equal(s.v.total, 1);
+  assert.equal(s.lists.queue[0].text, "小雨  ·  我要排队");
+  assert.equal(render('{{v.total > 0 ? upper("ok") : 0}}', s), "OK");
+  assert.throws(() => expr("process.exit()", s));
+  assert.throws(() => expr("1/0", s));
+  assert.equal(expr("v.constructor", s), undefined);
+  assert.equal(
+    validEdge(f.nodes, { ...f.edges[0], targetHandle: "in" }),
+    false,
+  );
+});
+test("delay cancellation blocks output", async () => {
+  const s = empty(),
+    a = new AbortController(),
+    f = {
+      nodes: [
+        { id: "a", type: "delay", data: { ms: "1" } },
+        { id: "b", type: "set", data: { name: "n", value: "55" } },
+      ],
+      edges: [{ source: "a", sourceHandle: "next", target: "b" }],
+    };
+  await engine(s, () => a.abort())(f, f.nodes[0], {}, a.signal);
+  assert.deepEqual(s.v, {});
+});
+test("two live formats, 64-bit app IDs and signing headers", () => {
+  assert.equal(
+    normalize({ cmd: "DANMU_MSG:4", info: [null, "abc", [2, "me"]] }).text,
+    "abc",
+  );
+  assert.equal(
+    normalize({ cmd: "LIVE_OPEN_PLATFORM_SEND_GIFT", data: { gift_num: 5 } })
+      .count,
+    5,
+  );
+  const r = signed(
+    { app_id: JSON.rawJSON("1234567890123456789") },
+    { id: "test", secret: "example" },
+  );
+  assert.equal(r.body, '{"app_id":1234567890123456789}');
+  assert.equal(r.headers.Authorization.length, 64);
+});
+test("BLE byte layout and neutral frames", () => {
+  assert.deepEqual([...strength2(10, 20)], [200, 32, 3]);
+  const q = [10, 10, 10, 10, 0, 0, 0, 0];
+  assert.deepEqual([...packet3([0, 0], [q, q])], [176, 15, 0, 0, ...q, ...q]);
+  assert.deepEqual([...wave2(q)], [33, 1, 0]);
+});
+for (const v of [3, 4])
+  test("loopback DG V" + v + " pairing, cap, feedback and stop", async (t) => {
+    const server = http.createServer(),
+      events = [],
+      dg = device(
+        server,
+        (e) => events.push(e),
+        () => {},
+      );
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const qr = dg.url("127.0.0.1", v);
+    const url =
+      v === 4
+        ? new URL(qr).searchParams.get("url")
+        : decodeURIComponent(qr.split("#").at(-1));
+    const ws = new WebSocket(url),
+      messages = [];
+    t.after(() => {
+      dg.stop();
+      ws.terminate();
+      server.close();
+    });
+    ws.on("message", (msg) => messages.push(JSON.parse(msg)));
+    await once(ws, "open");
+    async function until(fn) {
+      for (let i = 0; i < 100 && !fn(); i++) await wait(10);
+      assert.ok(fn());
+    }
+    await until(() => messages.length > 0);
+    const send = (m) => ws.send(JSON.stringify(m));
+    if (v === 4)
+      send({
+        type: "message",
+        data: { ev: "devices.snapshot", devices: [{ slotId: "demo" }] },
+      });
+    else
+      send({
+        type: "bind",
+        clientId: url.split("/").pop(),
+        targetId: messages[0].clientId,
+      });
+    await until(() => dg.status().slots.length);
+    send(
+      v === 4
+        ? { type: "message", data: { ev: "custom.action", action: 2 } }
+        : { message: "feedback-2" },
+    );
+    await until(() =>
+      events.some((e) => e.type === "feedback" && e.value === 2),
+    );
+    const op = { action: "增加", value: 99, ms: 1000, channel: "A" };
+    assert.throws(() => dg.command(op));
+    dg.arm(dg.status().slots[0].id, 5);
+    dg.command(op);
+    assert.deepEqual(dg.status().levels, [5, 0]);
+    await until(() =>
+      messages.some((m) =>
+        v === 4 ? m.data?.data?.v === 5 : m.message === "strength-1+2+5",
+      ),
+    );
+    dg.stop();
+    assert.throws(() => dg.command(op));
+  });

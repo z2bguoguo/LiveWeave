@@ -4,3 +4,6 @@ data/
 .env
 release/
 *.zip
+public/app.js
+public/app.css
+Hotkeys.exe

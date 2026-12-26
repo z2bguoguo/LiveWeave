@@ -1,0 +1,75 @@
+name: Windows portable
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm test
+      - run: npm run build
+  windows:
+    needs: review
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          architecture: x64
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Build and smoke test portable runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item release -ItemType Directory
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /r:System.Windows.Forms.dll /out:release\Hotkeys.exe Hotkeys.cs
+          if ($LASTEXITCODE) { throw 'Hotkey compilation failed' }
+          Copy-Item (Get-Command node.exe).Source release/node.exe
+          Copy-Item server.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,Hotkeys.cs release
+          Copy-Item public release -Recurse
+          Set-Location release
+          npm ci --omit=dev --ignore-scripts
+          if ($LASTEXITCODE) { throw 'Production dependency installation failed' }
+          $env:DATA_DIR = "$env:RUNNER_TEMP\studio-test"
+          $p = Start-Process .\node.exe -ArgumentList 'server.js' -PassThru
+          try {
+            Start-Sleep 4
+            $c = Invoke-RestMethod http://127.0.0.1:17861/init
+            if (!$c.config.flows.Count) { throw 'Missing config' }
+            Invoke-WebRequest http://127.0.0.1:17861/overlay
+          } finally { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue }
+          Set-Location ..
+          tar.exe -a -cf BiliDG-Windows-x64.zip -C release .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BiliDG-Windows-x64
+          path: BiliDG-Windows-x64.zip
+          compression-level: 0
+  publish:
+    needs: windows
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: BiliDG-Windows-x64
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "build-$GITHUB_RUN_NUMBER" BiliDG-Windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Windows x64 · $GITHUB_RUN_NUMBER" --generate-notes

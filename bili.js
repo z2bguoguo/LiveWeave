@@ -1,0 +1,220 @@
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import { BilibiliApiClient, LiveWS } from "bilibili-live-danmaku";
+const aliases = {
+  DANMU_MSG: "chat",
+  DM: "chat",
+  SEND_GIFT: "gift",
+  SUPER_CHAT_MESSAGE: "sc",
+  SUPER_CHAT: "sc",
+  SUPER_CHAT_MESSAGE_DELETE: "scDelete",
+  SUPER_CHAT_DEL: "scDelete",
+  GUARD_BUY: "guard",
+  GUARD: "guard",
+  LIKE: "like",
+  LIKE_INFO_V3_CLICK: "like",
+  LIVE_ROOM_ENTER: "enter",
+  LIVE: "live",
+  LIVE_START: "live",
+  PREPARING: "end",
+  LIVE_END: "end",
+};
+export function normalize(raw) {
+  const cmd = String(raw.cmd || "").split(":")[0],
+    k = cmd.replace(/^LIVE_OPEN_PLATFORM_/, "");
+  const d = raw.decoded || raw.data || {},
+    i = raw.info || [],
+    u = d.user_info || d.userInfo || {};
+  const type = k.startsWith("INTERACT_WORD")
+    ? { 1: "enter", 2: "follow", 3: "share" }[d.msg_type ?? d.msgType] ||
+      "other"
+    : aliases[k] || "other";
+  return {
+    type,
+    cmd,
+    user:
+      i[2]?.[1] ??
+      d.uname ??
+      u.uname ??
+      d.uname_str ??
+      d.uinfo?.base?.name ??
+      "",
+    uid: String(i[2]?.[0] ?? d.open_id ?? u.open_id ?? d.uid ?? u.uid ?? ""),
+    text: i[1] ?? d.msg ?? d.message ?? "",
+    gift: d.gift_name ?? d.giftName ?? "",
+    count: Number(
+      d.gift_num ?? d.num ?? d.like_count ?? d.likeCount ?? d.guard_num ?? 1,
+    ),
+    price: Number(d.rmb ?? d.price ?? 0),
+    value: d.guard_level ?? d.fans_medal_level ?? 0,
+    raw,
+  };
+}
+export function signed(data, opts) {
+  const body = JSON.stringify(data);
+  const headers = {
+    "x-bili-accesskeyid": opts.id,
+    "x-bili-content-md5": createHash("md5").update(body).digest("hex"),
+    "x-bili-signature-method": "HMAC-SHA256",
+    "x-bili-signature-nonce": randomUUID().replaceAll("-", ""),
+    "x-bili-signature-version": "1.0",
+    "x-bili-timestamp": String(Math.floor(Date.now() / 1000)),
+  };
+  headers.Authorization = createHmac("sha256", opts.secret)
+    .update(
+      Object.keys(headers)
+        .sort()
+        .map((k) => k + ":" + headers[k])
+        .join("\n"),
+    )
+    .digest("hex");
+  return {
+    method: "POST",
+    headers: {
+      ...headers,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body,
+    signal: AbortSignal.timeout(9000),
+    redirect: "error",
+  };
+}
+async function api(path, data, o) {
+  const res = await fetch(
+    "https://live-open.biliapi.com/v2/app/" + path,
+    signed(data, o),
+  );
+  const json = await res.json();
+  if (json.code !== 0)
+    throw Error("开放平台 " + json.code + " " + json.message);
+  return json.data;
+}
+async function web(o) {
+  const client = new BilibiliApiClient({
+    cookie: o.cookie || "",
+    fetch: (url, params) =>
+      fetch(url, {
+        ...params,
+        redirect: "error",
+        signal: AbortSignal.timeout(10000),
+      }),
+  });
+  if (!client.cookies.get("buvid3")) await client.wwwBilibili();
+  const room = (await client.liveRoomInit({ id: Number(o.room) })).data.room_id;
+  const { token, host_list } = (await client.xliveGetDanmuInfo({ id: room }))
+    .data;
+  const host = host_list[0];
+  if (!token || !host) throw Error("未获得弹幕地址，请检查房间和登录状态");
+  return [
+    room,
+    {
+      address: "wss://" + host.host + ":" + host.wss_port + "/sub",
+      key: token,
+      uid: Number(client.cookies.get("DedeUserID") || 0),
+      buvid: client.cookies.get("buvid3"),
+      protover: 3,
+    },
+  ];
+}
+export function connector(emit, status) {
+  let active;
+  async function close(s) {
+    if (!s || s.dead) return;
+    s.dead = true;
+    clearInterval(s.beat);
+    clearInterval(s.watch);
+    s.ws?.close();
+    if (s.game)
+      await api("end", { app_id: s.o.app, game_id: s.game }, s.o).catch(
+        () => {},
+      );
+  }
+  async function stop() {
+    const s = active;
+    active = null;
+    clearTimeout(s?.retry);
+    status("未连接");
+    await close(s);
+  }
+  async function start(o, attempt = 0) {
+    if (o.mode === "open") {
+      if (!o.id || !o.secret || !o.code || !/^\d{1,19}$/.test(o.app))
+        throw Error("请填写完整开放平台参数");
+      o = { ...o, app: JSON.rawJSON(String(o.app)) };
+    } else if (!/^[1-9]\d{0,14}$/.test(o.room)) throw Error("请输入直播间号");
+    await stop();
+    const s = (active = { o });
+    status("连接中");
+    async function fail(reason) {
+      if (s !== active || s.dead) return;
+      const delay = Math.min(60, 3 * 2 ** attempt);
+      status(reason + " · " + delay + " 秒后重连");
+      await close(s);
+      if (active === s)
+        s.retry = setTimeout(
+          () =>
+            start({ ...o, app: o.app?.rawJSON ?? o.app }, attempt + 1).catch(
+              (err) => status(err.message),
+            ),
+          delay * 1000,
+        );
+    }
+    try {
+      let args;
+      if (o.mode === "open") {
+        const d = await api("start", { code: o.code, app_id: o.app }, o);
+        s.game = d.game_info.game_id;
+        if (active !== s) {
+          await api("end", { game_id: s.game, app_id: o.app }, o);
+          return;
+        }
+        s.beat = setInterval(
+          () =>
+            api("heartbeat", { game_id: s.game }, o).catch(() =>
+              fail("项目心跳异常"),
+            ),
+          20000,
+        );
+        args = [
+          Number(d.anchor_info.room_id),
+          {
+            address: d.websocket_info.wss_link[0],
+            authBody: JSON.parse(d.websocket_info.auth_body),
+          },
+        ];
+      } else args = await web(o);
+      if (active !== s) return;
+      const ws = (s.ws = new LiveWS(args[0], {
+        ...args[1],
+        decodeProtobuf: true,
+      }));
+      let last = Date.now(),
+        ok = false;
+      s.watch = setInterval(() => {
+        if (Date.now() - last > (ok ? 75000 : 15000)) fail("握手或心跳超时");
+      }, 5000);
+      ws.addEventListener("CONNECT_SUCCESS", ({ data }) => {
+        if (s.dead) return;
+        if (data?.code) return fail("弹幕鉴权失败");
+        ok = true;
+        attempt = 0;
+        status("在线 · " + args[0]);
+      });
+      ws.addEventListener("HEARTBEAT_REPLY", ({ data }) => {
+        last = Date.now();
+        if (!s.dead) emit({ type: "popularity", value: data });
+      });
+      ws.addEventListener("MESSAGE", ({ data }) => {
+        if (!s.dead) {
+          emit(normalize(data));
+          if (data.cmd === "LIVE_OPEN_PLATFORM_GAME_END") stop();
+        }
+      });
+      ws.addEventListener("close", () => fail("弹幕断开"));
+      ws.addEventListener("error", () => fail("连接失败"));
+    } catch (err) {
+      await fail("连接失败 " + (err.code || err.message).slice(0, 100));
+    }
+  }
+  return { start, stop };
+}
