@@ -1,3 +1,12 @@
+import {
+  kinds,
+  clock,
+  clockPresets,
+  historyState,
+  historyChange,
+  copyGraph,
+  pasteGraph,
+} from "./editor.js";
 import { fieldHelp, optionHelp } from "./help.js";
 import { RichContent } from "./rich.jsx";
 import { VariableInput, NodeMenu, Inventory, Floating } from "./picker.jsx";
@@ -467,20 +476,146 @@ function buttonWidget(buttonId) {
     alpha: 100,
   };
 }
+// Browsers fire contextmenu on different sides of mouseup. Replay once on release.
+function useRightPan(start) {
+  const cancel = ref(null);
+  effect(() => () => cancel.current?.(), []);
+  const ignore = (e) =>
+    !e.currentTarget.contains(e.target) ||
+    e.target.closest("input,textarea,select,[contenteditable=true],.floating");
+  return {
+    onContextMenuCapture(e) {
+      if (e.nativeEvent.isTrusted && e.button === 2 && !ignore(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    onPointerDownCapture(e) {
+      if (e.button !== 2 || ignore(e)) return;
+      cancel.current?.();
+      const { target, clientX, clientY, pointerId } = e;
+      const pan = start();
+      let moved = false;
+      function move(p) {
+        if (pointerId !== p.pointerId) return;
+        const x = p.clientX - clientX,
+          y = p.clientY - clientY;
+        if (!moved && Math.hypot(x, y) < 5) return;
+        moved = true;
+        document.body.classList.add("panning");
+        pan(x, y);
+      }
+      function end(p) {
+        if (p?.pointerId != null && p.pointerId !== pointerId) return;
+        window.removeEventListener("pointermove", move, true);
+        window.removeEventListener("pointerup", end, true);
+        window.removeEventListener("pointercancel", end, true);
+        window.removeEventListener("blur", end);
+        document.body.classList.remove("panning");
+        cancel.current = null;
+        if (!moved && p?.type === "pointerup" && target.isConnected)
+          target.dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              button: 2,
+              clientX,
+              clientY,
+            }),
+          );
+      }
+      cancel.current = end;
+      window.addEventListener("pointermove", move, true);
+      window.addEventListener("pointerup", end, true);
+      window.addEventListener("pointercancel", end, true);
+      window.addEventListener("blur", end);
+    },
+  };
+}
+const clips = [null, null];
+function useEditorKeys(on) {
+  effect(() => {
+    function key(e) {
+      if (
+        e.isComposing ||
+        e.altKey ||
+        e.target.closest(
+          "input,textarea,select,[contenteditable=true],.floating,.drawer",
+        ) ||
+        document.querySelector(".drawer")
+      )
+        return;
+      const k =
+        e.ctrlKey || e.metaKey
+          ? {
+              KeyC: "copy",
+              KeyX: "cut",
+              KeyV: "paste",
+              KeyA: "all",
+              KeyD: "duplicate",
+            }[e.code]
+          : ["Delete", "Backspace"].includes(e.key)
+            ? "delete"
+            : null;
+      if (!k) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) on(k);
+    }
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  });
+}
 function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
   const [point, menu] = use(null);
   const [search, filter] = use(""),
     rf = ref(null),
-    flow = c.flows[idx];
-  const update = (patch) =>
-    set((old) => ({
-      ...old,
-      flows: old.flows.map((f, i) =>
-        i === idx
-          ? { ...f, ...(typeof patch === "function" ? patch(f) : patch) }
-          : f,
-      ),
-    }));
+    flow = c.flows[idx],
+    dragGroup = ref(null);
+  const pan = useRightPan(() => {
+    const graph = rf.current,
+      view = graph.getViewport();
+    return (x, y) =>
+      graph.setViewport({ ...view, x: view.x + x, y: view.y + y });
+  });
+  const update = (patch, group) =>
+    set(
+      (old) => ({
+        ...old,
+        flows: old.flows.map((f, i) =>
+          i === idx
+            ? { ...f, ...(typeof patch === "function" ? patch(f) : patch) }
+            : f,
+        ),
+      }),
+      group,
+    );
+  function graphAction(action) {
+    menu(null);
+    const clip = copyGraph(flow);
+    if (action === "all")
+      return update(
+        { nodes: flow.nodes.map((n) => ({ ...n, selected: true })) },
+        "meta",
+      );
+    if (action === "paste" || action === "duplicate") {
+      const data = action === "paste" ? clips[0] : { ...clip, step: 0 };
+      if (!data?.nodes.length) return;
+      data.step += 36;
+      return update(pasteGraph(flow, data, data.step));
+    }
+    if (["copy", "cut"].includes(action) && clip.nodes.length)
+      clips[0] = { ...clip, step: 0 };
+    if (action === "delete" || action === "cut") {
+      const ids = new Set(clip.nodes.map((n) => n.id));
+      const edges = flow.edges.filter(
+        (e) => !e.selected && !ids.has(e.source) && !ids.has(e.target),
+      );
+      if (ids.size || edges.length !== flow.edges.length)
+        update({ nodes: flow.nodes.filter((n) => !ids.has(n.id)), edges });
+    }
+  }
+  useEditorKeys(graphAction);
   const edit = (id, d) => {
     if ("action" in d || "func" in d || "family" in d) {
       const nodes = flow.nodes.map((n) =>
@@ -701,6 +836,7 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
         </div>
         <div
           className="grow"
+          {...pan}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
@@ -716,6 +852,10 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
               connectionRadius={40}
               connectOnClick
               connectionDragThreshold={1}
+              onSelectionContextMenu={(e) => {
+                e.preventDefault();
+                menu({ clientX: e.clientX, clientY: e.clientY, group: true });
+              }}
               onNodeContextMenu={(e, n) => {
                 e.preventDefault();
                 menu({ clientX: e.clientX, clientY: e.clientY, nodeId: n.id });
@@ -748,12 +888,29 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
               minZoom={0.18}
               colorMode="dark"
               onInit={(r) => (rf.current = r)}
-              deleteKeyCode={["Backspace", "Delete"]}
+              deleteKeyCode={null}
+              selectionOnDrag
+              selectionMode="partial"
+              panOnDrag={[1]}
+              panActivationKeyCode="Space"
+              multiSelectionKeyCode={["Control", "Meta"]}
+              onNodeDragStart={() => (dragGroup.current = uid())}
+              onSelectionDragStart={() => (dragGroup.current = uid())}
+              onSelectionDragStop={() => (dragGroup.current = null)}
+              onNodeDragStop={() => (dragGroup.current = null)}
               onNodesChange={(ch) =>
-                update((f) => ({ nodes: applyNodeChanges(ch, f.nodes) }))
+                update(
+                  (f) => ({ nodes: applyNodeChanges(ch, f.nodes) }),
+                  ch.every((x) => ["dimensions", "select"].includes(x.type))
+                    ? "meta"
+                    : dragGroup.current,
+                )
               }
               onEdgesChange={(ch) =>
-                update((f) => ({ edges: applyEdgeChanges(ch, f.edges) }))
+                update(
+                  (f) => ({ edges: applyEdgeChanges(ch, f.edges) }),
+                  ch.every((x) => x.type === "select") ? "meta" : undefined,
+                )
               }
               isValidConnection={(l) => validEdge(flow.nodes, l)}
               onConnect={(l) =>
@@ -775,7 +932,21 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
               <Controls showInteractive={false} />
             </ReactFlow>
           </ctx.Provider>
-          {target ? (
+          {point?.group ? (
+            <Floating kind="nodeActions" point={point} close={() => menu(null)}>
+              <b>已选 {flow.nodes.filter((n) => n.selected).length} 个节点</b>
+              {Object.entries({
+                copy: "复制选中节点",
+                cut: "剪切选中节点",
+                duplicate: "创建副本",
+                delete: "删除选中节点",
+              }).map(([k, v]) => (
+                <button key={k} onClick={() => graphAction(k)}>
+                  {v}
+                </button>
+              ))}
+            </Floating>
+          ) : target ? (
             <Floating kind="nodeActions" point={point} close={() => menu(null)}>
               <b>
                 {target.type === "event"
@@ -826,7 +997,7 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
             {flow.nodes.length} 个节点 · {flow.edges.length} 条连线
           </span>
           <span className="grow" />
-          右键添加节点 · 滚轮缩放 · 拖动空白处平移
+          左键框选 · 右键拖动平移 · 右键单击菜单 · Del 删除
         </footer>
       </div>
     </main>
@@ -840,7 +1011,7 @@ function rgba(hex, pct) {
       .padStart(2, "0")
   );
 }
-function Stage({ c, state, scale = 1, active, drag }) {
+function Stage({ c, state, scale = 1, active, drag, selection }) {
   const buttons = manualButtons(c);
   const data = { ...state, e: state.last, now: Date.now() };
   const text = (s, o) => {
@@ -862,9 +1033,11 @@ function Stage({ c, state, scale = 1, active, drag }) {
     >
       {c.widgets.map((w, i) => {
         if (!drag && state.visible[w.id] === false) return null;
-        let content = Object.hasOwn(state.labels, w.id)
-          ? String(state.labels[w.id])
-          : text(w.text, data);
+        let content = ["时钟", "矩形"].includes(w.kind)
+          ? null
+          : Object.hasOwn(state.labels, w.id)
+            ? String(state.labels[w.id])
+            : text(w.text, data);
         if (["文本", "富文本", "图片"].includes(w.kind))
           content = (
             <RichContent
@@ -922,10 +1095,11 @@ function Stage({ c, state, scale = 1, active, drag }) {
           );
         }
         if (w.kind === "矩形") content = null;
-        if (w.kind === "时钟") content = new Date().toLocaleTimeString("zh-CN");
+        if (w.kind === "时钟") content = clock(w.format);
         return (
           <div
             key={i}
+            data-layer={i}
             onPointerDown={drag ? (e) => drag(e, i) : undefined}
             style={{
               position: "absolute",
@@ -944,7 +1118,7 @@ function Stage({ c, state, scale = 1, active, drag }) {
               borderRadius: w.radius,
               textAlign: w.align,
               padding: w.padding,
-              outline: active === i ? "3px solid #a493ff" : "",
+              outline: selection?.includes(i) ? "3px solid #a493ff" : "",
               overflow: "hidden",
               whiteSpace: "pre-wrap",
               overflowWrap: "anywhere",
@@ -971,15 +1145,133 @@ function screenScale(c) {
 }
 function Designer({ c, set, state, focus }) {
   const buttons = manualButtons(c);
-  const [i, select] = use(
+  const [picked, pick] = use([
       Math.max(
         0,
         c.widgets.findIndex((w) => w.id === focus),
       ),
-    ),
+    ]),
+    [point, menu] = use(null),
+    [rect, mark] = use(null),
     box = ref(),
-    [scale, zoom] = use(0.5),
+    [scale, zoom] = use(0.5);
+  const [offset, shift] = use({ x: 0, y: 0 });
+  const pan = useRightPan(
+    () => (x, y) => shift({ x: offset.x + x, y: offset.y + y }),
+  );
+  const selection = picked.filter((j) => c.widgets[j]),
+    i = selection.at(-1),
     w = c.widgets[i];
+  effect(() => {
+    if (picked.length !== selection.length) pick(selection);
+  }, [c.widgets.length]);
+  const select = (j) => pick([j]);
+  function coords(e) {
+    const r = box.current.querySelector(".stage").getBoundingClientRect();
+    return {
+      x: Math.max(
+        0,
+        Math.min(c.width, Math.round((e.clientX - r.left) / scale)),
+      ),
+      y: Math.max(
+        0,
+        Math.min(c.height, Math.round((e.clientY - r.top) / scale)),
+      ),
+    };
+  }
+  function context(e, j) {
+    e.preventDefault();
+    if (j != null && !selection.includes(j)) select(j);
+    menu({ clientX: e.clientX, clientY: e.clientY, j, ...coords(e) });
+  }
+  function action(k, at) {
+    menu(null);
+    if (k === "all") return pick(c.widgets.map((_, j) => j));
+    const items = c.widgets.filter((_, j) => selection.includes(j));
+    const rest = c.widgets.filter((_, j) => !selection.includes(j));
+    if (k === "copy" || k === "cut") {
+      if (!items.length) return;
+      clips[1] = { items, step: 0 };
+    }
+    if (k === "paste" || k === "duplicate") {
+      const clip = k === "paste" ? clips[1] : { items, step: 0 };
+      if (!clip?.items.length) return;
+      clip.step += 24;
+      const dx = at
+          ? at.x - Math.min(...clip.items.map((w) => w.x))
+          : clip.step,
+        dy = at ? at.y - Math.min(...clip.items.map((w) => w.y)) : clip.step;
+      const copies = clip.items.map((v) => ({
+        ...structuredClone(v),
+        id: "box" + uid().slice(0, 8),
+        x: v.x + dx,
+        y: v.y + dy,
+      }));
+      set({ ...c, widgets: [...c.widgets, ...copies] });
+      pick(copies.map((_, j) => c.widgets.length + j));
+      return;
+    }
+    if (!items.length) return;
+    if (k === "delete" || k === "cut") {
+      set({ ...c, widgets: rest });
+      pick([]);
+    }
+    if (k === "top" || k === "bottom") {
+      set({
+        ...c,
+        widgets: k === "top" ? [...rest, ...items] : [...items, ...rest],
+      });
+      pick(items.map((_, j) => j + (k === "top" ? rest.length : 0)));
+    }
+  }
+  useEditorKeys(action);
+  function track(move, done) {
+    function end() {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      done?.();
+    }
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  }
+  function marquee(e) {
+    if (
+      !box.current.contains(e.target) ||
+      e.button !== 0 ||
+      e.target.closest("[data-layer]")
+    )
+      return;
+    e.preventDefault();
+    document.activeElement.blur();
+    const x = e.clientX,
+      y = e.clientY,
+      initial = e.ctrlKey || e.shiftKey ? selection : [];
+    pick(initial);
+    track(
+      (p) => {
+        const left = Math.min(x, p.clientX),
+          top = Math.min(y, p.clientY),
+          right = Math.max(x, p.clientX),
+          bottom = Math.max(y, p.clientY);
+        mark({ left, top, width: right - left, height: bottom - top });
+        const hits = Array.from(box.current.querySelectorAll("[data-layer]"))
+          .filter((el) => {
+            const r = el.getBoundingClientRect();
+            return (
+              r.right >= left &&
+              r.bottom >= top &&
+              r.left <= right &&
+              r.top <= bottom
+            );
+          })
+          .map((el) => Number(el.dataset.layer));
+        pick([...new Set([...initial, ...hits])]);
+      },
+      () => mark(null),
+    );
+  }
   effect(() => {
     const ro = new ResizeObserver(([{ contentRect: r }]) =>
       zoom(Math.min((r.width - 40) / c.width, (r.height - 40) / c.height)),
@@ -993,23 +1285,41 @@ function Designer({ c, set, state, focus }) {
       widgets: old.widgets.map((x, k) => (k === j ? w : x)),
     }));
   function drag(e, j, resize) {
-    select(j);
-    const w = c.widgets[j],
+    if (e.button !== 0) return;
+    e.preventDefault();
+    document.activeElement.blur();
+    if (!resize && (e.ctrlKey || e.shiftKey || e.metaKey)) {
+      pick(
+        selection.includes(j)
+          ? selection.filter((k) => k !== j)
+          : [...selection, j],
+      );
+      return;
+    }
+    const ids = resize || !selection.includes(j) ? [j] : selection;
+    pick(ids);
+    const group = uid(),
       x = e.clientX,
       y = e.clientY;
-    window.onpointermove = (p) => {
+    track((p) => {
       const dx = Math.round((p.clientX - x) / scale),
         dy = Math.round((p.clientY - y) / scale);
-      change(
-        resize
-          ? { ...w, w: Math.max(20, w.w + dx), h: Math.max(20, w.h + dy) }
-          : { ...w, x: w.x + dx, y: w.y + dy },
-        j,
+      set(
+        {
+          ...c,
+          widgets: c.widgets.map((w, k) =>
+            !ids.includes(k)
+              ? w
+              : resize
+                ? { ...w, w: Math.max(20, w.w + dx), h: Math.max(20, w.h + dy) }
+                : { ...w, x: w.x + dx, y: w.y + dy },
+          ),
+        },
+        group,
       );
-    };
-    window.onpointerup = () => (window.onpointermove = null);
+    });
   }
-  function add(kind, base = widget) {
+  function add(kind, base = widget, at) {
     const n = c.widgets.length;
     const o = {
       ...base,
@@ -1041,6 +1351,12 @@ function Designer({ c, set, state, focus }) {
       });
     if (kind === "富文本" && base === widget)
       Object.assign(o, { text: "欢迎 {{e.avatar}} {{e.user}}", h: 140 });
+    if (kind === "时钟" || kind === "矩形") o.text = "";
+    if (at) {
+      o.x = Math.min(at.x, Math.max(0, c.width - o.w));
+      o.y = Math.min(at.y, Math.max(0, c.height - o.h));
+    }
+    menu(null);
     set({ ...c, widgets: [...c.widgets, o] });
     select(n);
   }
@@ -1058,16 +1374,7 @@ function Designer({ c, set, state, focus }) {
         <hr />
         <h3>添加组件</h3>
         <div className="pair">
-          {[
-            "文本",
-            "富文本",
-            "图片",
-            "列表",
-            "进度条",
-            "时钟",
-            "矩形",
-            "手动按钮",
-          ].map((k) => (
+          {kinds.map((k) => (
             <button key={k} onClick={() => add(k)}>
               <Plus />
               {k}
@@ -1079,7 +1386,8 @@ function Designer({ c, set, state, focus }) {
         {c.widgets.map((v, j) => (
           <button
             key={j}
-            className={"item " + (i === j ? "active" : "")}
+            onContextMenu={(e) => context(e, j)}
+            className={"item " + (selection.includes(j) ? "active" : "")}
             onClick={() => select(j)}
           >
             <Layers />
@@ -1104,17 +1412,90 @@ function Designer({ c, set, state, focus }) {
             打开展示页 ↗
           </a>
           <span className="grow" />
+          <button onClick={() => shift({ x: 0, y: 0 })}>视图居中</button>
           {Math.round(scale * 100)}%
         </div>
-        <div className="preview" ref={box}>
+        <div
+          className="preview"
+          {...pan}
+          ref={box}
+          onPointerDown={marquee}
+          onContextMenu={(e) => {
+            const el = e.target.closest("[data-layer]");
+            context(e, el ? Number(el.dataset.layer) : null);
+          }}
+        >
+          {rect && <div className="marquee" style={rect} />}
+          {point && (
+            <Floating
+              kind={
+                "nodeActions designMenu" + (point.j == null ? " blank" : "")
+              }
+              point={point}
+              close={() => menu(null)}
+            >
+              {point.j == null ? (
+                <>
+                  <b>添加组件</b>
+                  {kinds.map((kind) => (
+                    <button key={kind} onClick={() => add(kind, widget, point)}>
+                      {kind}
+                    </button>
+                  ))}
+                  <hr />
+                  <button
+                    disabled={!clips[1]}
+                    onClick={() => action("paste", point)}
+                  >
+                    在此粘贴
+                  </button>
+                  <button onClick={() => action("all")}>全选</button>
+                </>
+              ) : (
+                <>
+                  <b>
+                    {selection.length > 1
+                      ? "已选 " + selection.length + " 个组件"
+                      : w?.kind}
+                  </b>
+                  {Object.entries({
+                    copy: "复制",
+                    cut: "剪切",
+                    duplicate: "创建副本",
+                    top: "置顶",
+                    bottom: "置底",
+                    delete: "删除",
+                  }).map(([k, v]) => (
+                    <button key={k} onClick={() => action(k)}>
+                      {v}
+                    </button>
+                  ))}
+                </>
+              )}
+            </Floating>
+          )}
           <div
             className="check"
-            style={{ width: c.width * scale, height: c.height * scale }}
+            style={{
+              width: c.width * scale,
+              height: c.height * scale,
+              transform: "translate(" + offset.x + "px," + offset.y + "px)",
+            }}
           >
-            <Stage c={c} state={state} scale={scale} active={i} drag={drag} />
+            <Stage
+              c={c}
+              state={state}
+              scale={scale}
+              active={i}
+              selection={selection}
+              drag={drag}
+            />
           </div>
         </div>
-        <footer>拖动组件移动位置 · 右下角调整尺寸 · 棋盘格表示透明区域</footer>
+        <footer>
+          左键框选 · Ctrl 多选 · 右键拖动平移 · 右键单击菜单 · Del 删除 · 已选{" "}
+          {selection.length} 个
+        </footer>
       </div>
       <aside className="right">
         {w && (
@@ -1159,26 +1540,61 @@ function Designer({ c, set, state, focus }) {
                 />
               </div>
             )}
-            <div className="chipField">
-              {w.kind === "手动按钮"
-                ? "按钮文字（可选）"
-                : w.kind === "图片"
-                  ? "图像来源"
-                  : "内容或行模板"}
-              <VariableInput
-                key={"content" + i}
-                mode="template"
-                label="内容或行模板"
-                rows={w.kind === "列表"}
-                display
-                multiline
-                value={w.text}
-                runs={w.runs}
-                rich={["文本", "富文本", "列表"].includes(w.kind)}
-                picture={w.kind === "图片"}
-                on={(text, runs) => change({ ...w, text, runs })}
-              />
-            </div>
+            {w.kind === "时钟" && (
+              <>
+                <label>
+                  常用格式
+                  <Input
+                    options={{
+                      "": "自定义",
+                      ...Object.fromEntries(
+                        clockPresets.map((k) => [k, clock(k)]),
+                      ),
+                    }}
+                    value={
+                      clockPresets.includes(w.format ?? clockPresets[0])
+                        ? (w.format ?? clockPresets[0])
+                        : ""
+                    }
+                    on={(v) => change({ ...w, format: v })}
+                  />
+                </label>
+                <label>
+                  显示格式
+                  <Input
+                    value={w.format ?? clockPresets[0]}
+                    on={(format) => change({ ...w, format })}
+                  />
+                </label>
+                <p>预览　{clock(w.format)}</p>
+                <p>
+                  可输入「时：分：秒」或「HH:mm」。年月日用
+                  YYYY、MM、DD，十二小时制用 hh。
+                </p>
+              </>
+            )}
+            {!["时钟", "矩形"].includes(w.kind) && (
+              <div className="chipField">
+                {w.kind === "手动按钮"
+                  ? "按钮文字（可选）"
+                  : w.kind === "图片"
+                    ? "图像来源"
+                    : "内容或行模板"}
+                <VariableInput
+                  key={"content" + i}
+                  mode="template"
+                  label="内容或行模板"
+                  rows={w.kind === "列表"}
+                  display
+                  multiline
+                  value={w.text}
+                  runs={w.runs}
+                  rich={["文本", "富文本", "列表"].includes(w.kind)}
+                  picture={w.kind === "图片"}
+                  on={(text, runs) => change({ ...w, text, runs })}
+                />
+              </div>
+            )}
             {w.kind === "图片" && (
               <>
                 {f("fit", "适应方式", {
@@ -1209,7 +1625,7 @@ function Designer({ c, set, state, focus }) {
                 alpha: "背景不透明 %",
                 opacity: "整体不透明 %",
                 rotate: "旋转 °",
-                gap: "行间距",
+                ...(w.kind === "列表" ? { gap: "行间距" } : {}),
               }).map(([k, l]) => f(k, l))}
               {f("color", "文字", null, "color")}
               {f("bg", "背景", null, "color")}
@@ -1223,26 +1639,14 @@ function Designer({ c, set, state, focus }) {
             {f("font", "字体")}
             {f("align", "对齐", { left: "左", center: "中", right: "右" })}
             <div className="line">
+              <button onClick={() => action("top")}>置顶</button>
               <button
-                onClick={() => {
-                  set({
-                    ...c,
-                    widgets: [...c.widgets.filter((_, j) => j !== i), w],
-                  });
-                  select(c.widgets.length - 1);
-                }}
+                title="创建副本 Ctrl+D"
+                onClick={() => action("duplicate")}
               >
-                置顶
-              </button>
-              <button onClick={() => add(w.kind, w)}>
                 <Copy />
               </button>
-              <button
-                onClick={() => {
-                  set({ ...c, widgets: c.widgets.filter((_, j) => j !== i) });
-                  select(0);
-                }}
-              >
+              <button title="删除 Del" onClick={() => action("delete")}>
                 <Trash2 />
               </button>
             </div>
@@ -1922,8 +2326,16 @@ function App({ info }) {
     setImages(result.images);
     return { label: file.name, path: "image_" + result.id };
   }
-  const [c, set] = use(info.config),
-    [idx, index] = use(0),
+  const [history, dispatch] = React.useReducer(
+    historyChange,
+    info.config,
+    historyState,
+  );
+  const c = history.c;
+  const set = (patch, group) =>
+    dispatch({ patch, group, tab: tab === 1 ? 1 : 0 });
+  const [rawIdx, index] = use(0),
+    idx = Math.min(rawIdx, c.flows.length - 1),
     [tab, go] = use(0),
     [focus, focusWidget] = use(""),
     [live, update] = use({
@@ -1945,7 +2357,10 @@ function App({ info }) {
     ev.onmessage = (e) => update(JSON.parse(e.data));
     if (overlay)
       ev.addEventListener("config", async () =>
-        set((await (await fetch("/init")).json()).config),
+        dispatch({
+          action: "reset",
+          patch: (await (await fetch("/init")).json()).config,
+        }),
       );
     const timer = setInterval(() => tick(Date.now()), 1000);
     if (!overlay)
@@ -1972,6 +2387,40 @@ function App({ info }) {
       clearInterval(timer);
     };
   }, [saved, live.keys.join()]);
+  function travel(action) {
+    if (tab === 0) {
+      const dest =
+        history.stacks[0][action === "undo" ? "past" : "future"].at(-1);
+      const first = dest?.flows.findIndex((f, i) => f !== c.flows[i]);
+      if (first >= 0) index(first);
+    }
+    dispatch({ tab, action });
+  }
+  effect(() => {
+    if (overlay || tab > 1 || test) return;
+    function key(e) {
+      if (
+        e.isComposing ||
+        !(e.ctrlKey || e.metaKey) ||
+        e.altKey ||
+        e.target.readOnly ||
+        !["KeyS", "KeyZ", "KeyY"].includes(e.code)
+      )
+        return;
+      if (
+        e.code !== "KeyS" &&
+        e.target.closest("input,textarea,[contenteditable=true]")
+      )
+        return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code === "KeyS") {
+        if (!e.repeat) store();
+      } else travel(e.code === "KeyY" || e.shiftKey ? "redo" : "undo");
+    }
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  });
   if (overlay) return <Stage c={c} state={live.state} scale={screenScale(c)} />;
   const d = live.state.devices?.dg || live.state.device;
   async function store() {
@@ -2020,7 +2469,7 @@ function App({ info }) {
             validate(o);
             if (!o.flows.length) throw Error("至少需要一条蓝图");
             index(0);
-            set(o);
+            dispatch({ action: "reset", patch: o });
             go(0);
             e.target.value = "";
           }}
@@ -2037,7 +2486,25 @@ function App({ info }) {
         >
           <Download />
         </button>
-        <button className="purple" onClick={store}>
+        {tab < 2 && (
+          <>
+            <button
+              title="撤销 Ctrl+Z"
+              disabled={!history.stacks[tab].past.length}
+              onClick={() => travel("undo")}
+            >
+              ↶
+            </button>
+            <button
+              title="重做 Ctrl+Y"
+              disabled={!history.stacks[tab].future.length}
+              onClick={() => travel("redo")}
+            >
+              ↷
+            </button>
+          </>
+        )}
+        <button title="保存 Ctrl+S" className="purple" onClick={store}>
           <Save />
           {saved === c ? "保存" : "保存更改"}
         </button>
@@ -2054,7 +2521,7 @@ function App({ info }) {
             waves={info.waves}
             place={(buttonId) => {
               const w = buttonWidget(buttonId);
-              set({ ...c, widgets: [...c.widgets, w] });
+              dispatch({ tab: 1, patch: { ...c, widgets: [...c.widgets, w] } });
               focusWidget(w.id);
               go(1);
             }}

@@ -811,3 +811,25 @@ pre {
 .stage .stageTrigger:active {
   background: #0003;
 }
+.marquee {
+  position: fixed;
+  pointer-events: none;
+  border: 1px solid #a799ff;
+  background: #9474ff2b;
+  z-index: 500;
+}
+.designMenu {
+  max-height: calc(100vh - 20px);
+  overflow-y: auto;
+}
+.designMenu.blank button:last-child {
+  color: inherit;
+}
+.preview {
+  touch-action: none;
+  user-select: none;
+}
+.panning * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
