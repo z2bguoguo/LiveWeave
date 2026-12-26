@@ -24,7 +24,9 @@ test("old expressions and templates become atom labels without changing stored d
     );
   }
   assert.equal(
-    parts('e.count + len("e.text")', "expression").filter((t) => t.raw).length,
+    parts('e.count + len("e.text")', "expression").filter(
+      (t) => t.kind === "value",
+    ).length,
     1,
   );
   assert.equal(parts("{{row.text}}", "template")[0].label, "本行 · 内容");
@@ -46,14 +48,14 @@ test("variable choices resolve to current global, local, row and device values",
     e: { user: "小雨" },
     row: { 积分: 10 },
     local: { 积分: 1 },
-    device: { levels: [4, 0] },
+    devices: { dg: { levels: [4, 0] } },
   };
   for (const [label, expected] of [
     ["全局 · 累计 分数", 8],
     ["全局 · 得分", 2],
     ["局部 · 积分", 1],
     ["本行 · 积分", 10],
-    ["通道 A 目标", 4],
+    ["DG-LAB · 通道 A 目标", 4],
     ["列表 · 队列长度", 1],
   ]) {
     const ref = path(label);

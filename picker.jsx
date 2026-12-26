@@ -12,12 +12,14 @@ import { EditorState, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import { history, undo, redo, closeHistory } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
+import { marks, Toolbar, runsOf, styledDoc } from "./rich.jsx";
 import { baseKeymap } from "prosemirror-commands";
 import "prosemirror-view/style/prosemirror.css";
 import { choices, parts } from "./variables.js";
-import { spec, events } from "./public/schema.js";
+import { hints, spec, events, eventGroups } from "./public/schema.js";
 export const Inventory = createContext(null);
 const schema = new Schema({
+  marks,
   nodes: {
     doc: { content: "inline*" },
     text: { group: "inline" },
@@ -36,7 +38,7 @@ const schema = new Schema({
   },
 });
 const content = (value, mode) =>
-  parts(value, mode).map((p) =>
+  (mode === "plain" ? (value ? [value] : []) : parts(value, mode)).map((p) =>
     typeof p === "string" ? schema.text(p) : schema.node("token", p),
   );
 function serialize(node) {
@@ -219,6 +221,7 @@ function VariableMenu({ groups, insert, anchor, close, target }) {
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insert(it)}
             >
+              {it.src && <img width="26" height="26" src={it.src} />}
               <span>{it.label}</span>
               {it.name && it.label !== it.name && <small>{it.name}</small>}
             </button>
@@ -243,6 +246,9 @@ export function VariableInput({
   display,
   label,
   multiline,
+  rich,
+  runs,
+  picture,
 }) {
   const all = useContext(Inventory),
     anchor = useRef(),
@@ -250,11 +256,16 @@ export function VariableInput({
     latest = useRef(),
     [open, toggle] = useState(false);
   latest.current = on;
+  const own = useRef(runs);
   useLayoutEffect(() => {
     const editor = new EditorView(anchor.current, {
       state: EditorState.create({
         schema,
-        doc: schema.node("doc", null, content(value, mode)),
+        doc: schema.node(
+          "doc",
+          null,
+          styledDoc(schema, content, value, mode, runs),
+        ),
         plugins: [
           history(),
           keymap({
@@ -305,7 +316,10 @@ export function VariableInput({
       handleDrop: () => true,
       dispatchTransaction(tr) {
         this.updateState(this.state.apply(tr));
-        if (tr.docChanged) latest.current(serialize(this.state.doc));
+        if (tr.docChanged) {
+          own.current = rich ? runsOf(this.state.doc) : undefined;
+          latest.current(serialize(this.state.doc), own.current);
+        }
       },
     });
     view.current = editor;
@@ -313,18 +327,27 @@ export function VariableInput({
       view.current = null;
       editor.destroy();
     };
-  }, [mode, label, multiline]);
+  }, [mode, label, multiline, rich]);
   useLayoutEffect(() => {
     const v = view.current;
-    if (v && serialize(v.state.doc) !== String(value ?? "")) {
+    if (
+      v &&
+      (serialize(v.state.doc) !== String(value ?? "") ||
+        (rich && own.current !== runs))
+    ) {
+      own.current = runs;
       const state = EditorState.create({
         schema,
-        doc: schema.node("doc", null, content(value, mode)),
+        doc: schema.node(
+          "doc",
+          null,
+          styledDoc(schema, content, value, mode, runs),
+        ),
         plugins: v.state.plugins,
       });
       v.updateState(state);
     }
-  }, [value, mode]);
+  }, [value, mode, runs]);
   function openPicker(e) {
     const v = view.current;
     if (!v) return;
@@ -351,8 +374,10 @@ export function VariableInput({
     const { doc } = v.state;
     let tr = closeHistory(v.state.tr);
     const replaceAll =
+      picture ||
       it.name != null ||
-      (mode === "expression" &&
+      (!it.operator &&
+        mode === "expression" &&
         doc.childCount === 1 &&
         (doc.firstChild.type === schema.nodes.token ||
           /^(?:true|false|[-+]?\d+(?:\.\d+)?)$/.test(doc.textContent)));
@@ -370,32 +395,43 @@ export function VariableInput({
     toggle(false);
   }
   return (
-    <div
-      className={
-        "variableInput nodrag nopan nowheel " + (multiline ? "multi" : "")
-      }
-      ref={anchor}
-      onClick={openPicker}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        openPicker(e);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") toggle(false);
-        if (!(e.ctrlKey && e.altKey && e.code === "F9")) e.stopPropagation();
-      }}
-    >
-      {open && (
-        <VariableMenu
-          anchor={anchor}
-          groups={choices(all, { target, rows, display, mode })}
+    <>
+      {(rich || picture) && (
+        <Toolbar
+          rich={rich}
+          view={view}
           insert={insert}
-          target={target}
           close={() => toggle(false)}
+          upload={all.upload}
         />
       )}
-    </div>
+      <div
+        className={
+          "variableInput nodrag nopan nowheel " + (multiline ? "multi" : "")
+        }
+        ref={anchor}
+        onClick={openPicker}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openPicker(e);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") toggle(false);
+          e.stopPropagation();
+        }}
+      >
+        {open && (
+          <VariableMenu
+            anchor={anchor}
+            groups={choices(all, { target, rows, display, mode })}
+            insert={insert}
+            target={target}
+            close={() => toggle(false)}
+          />
+        )}
+      </div>
+    </>
   );
 }
 const byType = (keys) => keys.map((type) => ({ type, label: spec[type][0] }));
@@ -411,16 +447,24 @@ const creation = [
   ["条件与流程", byType(["branch", "chance", "gate", "delay", "choose"])],
   ["数据与运算", byType(["field", "get", "length", "literal", "math", "fn"])],
   ["变量与列表", byType(["set", "add", "local", "push", "shift"])],
-  ["展示与输出", byType(["show", "label", "log", "dg", "stop"])],
+  ["展示与输出", byType(["show", "label", "log", "device"])],
 ];
 export function NodeMenu({ point, close, add }) {
   const [active, change] = useState(0),
     [query, search] = useState("");
+  const [sub, choose] = useState(Object.keys(eventGroups)[0]);
+  const groups = !query && active === 0;
   const list = query
     ? creation.flatMap((x) => x[1]).filter((it) => it.label.includes(query))
-    : creation[active][1];
+    : groups
+      ? creation[0][1].filter((x) => eventGroups[sub].includes(x.event))
+      : creation[active][1];
   return (
-    <Floating kind="nodeMenu" point={point} close={close}>
+    <Floating
+      kind={groups ? "nodeMenu grouped" : "nodeMenu"}
+      point={point}
+      close={close}
+    >
       <input
         autoFocus
         placeholder="搜索并添加节点"
@@ -450,9 +494,27 @@ export function NodeMenu({ point, close, add }) {
             </button>
           ))}
         </div>
+        {groups && (
+          <div>
+            {Object.keys(eventGroups).map((g) => (
+              <button
+                key={g}
+                className={sub === g ? "active" : ""}
+                onMouseEnter={() => choose(g)}
+                onClick={() => choose(g)}
+              >
+                {g} <span>›</span>
+              </button>
+            ))}
+          </div>
+        )}
         <div key={active + query}>
           {list.map((item) => (
-            <button key={item.label} onClick={() => add(item)}>
+            <button
+              title={hints[item.type]}
+              key={item.label}
+              onClick={() => add(item)}
+            >
               {item.label}
             </button>
           ))}

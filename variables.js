@@ -1,4 +1,6 @@
+import { operatorNames, functionNames, portNames } from "./public/schema.js";
 const fields = {
+  ...portNames,
   user: "用户名",
   uid: "用户编号",
   text: "弹幕内容",
@@ -19,6 +21,8 @@ const fields = {
   "raw.data.guard_level": "大航海等级",
 };
 const row = {
+  avatar: "用户头像",
+  giftImage: "礼物图片",
   text: "内容",
   user: "用户名",
   uid: "用户编号",
@@ -52,7 +56,7 @@ export const targets = {
   show: "widget",
   label: "widget",
 };
-export function inventory(config, state) {
+export function inventory(config, state, images = []) {
   const all = {
     v: new Set(Object.keys(state.v)),
     local: new Set(),
@@ -68,16 +72,25 @@ export function inventory(config, state) {
     }
   for (const w of config.widgets)
     if (w.kind === "列表" && w.list) all.lists.add(w.list);
-  return { ...all, last: state.last };
+  return { ...all, last: state.last, images };
 }
+const dgFields = [
+  "a",
+  "b",
+  "maxA",
+  "maxB",
+  "power",
+  "connected",
+  "deviceCount",
+  "feedback",
+];
+fields.feedback = "设备按键编号";
 const devices = {
   "device.levels[0]": "通道 A 目标",
   "device.levels[1]": "通道 B 目标",
   "device.cap": "授权上限",
   "device.until": "授权截止时间",
   "device.slots.length": "设备数量",
-  now: "当前时间戳",
-  index: "序号",
 };
 const rawLabels = {
   room_id: "房间号",
@@ -95,8 +108,15 @@ const rawLabels = {
   num: "数量",
 };
 export function variableLabel(path) {
+  if (/^image_[0-9a-f]{64}$/.test(path)) return "上传图片";
   const s = path.trim().replace(/\s*\|\|\s*0$/, "");
-  if (Object.hasOwn(devices, s)) return devices[s];
+  if (s === "now") return "当前时间戳";
+  if (s === "index") return "序号";
+  const alias = s.replace(/^devices\.dg\./, "device.");
+  if (Object.hasOwn(devices, alias)) return "DG-LAB · " + devices[alias];
+  if (s.startsWith("e.") && dgFields.includes(s.slice(2)))
+    return "DG-LAB · " + fields[s.slice(2)];
+  if (Object.hasOwn(symbols, s)) return symbols[s];
   if (s.startsWith("e.") && Object.hasOwn(fields, s.slice(2)))
     return fields[s.slice(2)];
   if (s.startsWith("e.raw.data."))
@@ -139,6 +159,16 @@ export function choices(all, { target, rows, display, mode }) {
     );
     if (mode === "reference") return groups;
   }
+  add("图片", [
+    item("e.avatar"),
+    item("e.giftImage"),
+    ...(rows ? [item("row.avatar"), item("row.giftImage")] : []),
+    ...(all.images || []).map((im) => ({
+      label: im.name,
+      path: "image_" + im.id,
+      src: "/media/" + im.id,
+    })),
+  ]);
   if (rows)
     add("当前行", [
       item("index"),
@@ -148,7 +178,9 @@ export function choices(all, { target, rows, display, mode }) {
     ]);
   add(
     display ? "最近事件" : "事件",
-    Object.keys(fields).map((k) => item("e." + k)),
+    Object.keys(fields)
+      .filter((k) => !dgFields.includes(k))
+      .map((k) => item("e." + k)),
   );
   add(
     "全局变量",
@@ -163,12 +195,18 @@ export function choices(all, { target, rows, display, mode }) {
     "列表长度",
     [...all.lists].map((k) => item(keyPath("lists", k) + ".length")),
   );
-  add(
-    "设备与时间",
-    Object.keys(devices)
-      .filter((k) => k !== "index")
-      .map(item),
-  );
+  add("DG-LAB 设备", [
+    ...Object.keys(devices).map((k) =>
+      item(k.replace("device.", "devices.dg.")),
+    ),
+    ...dgFields.map((k) => item("e." + k)),
+  ]);
+  add("时间", [item("now")]);
+  if (mode === "expression")
+    add(
+      "运算与判断",
+      Object.keys(binaryNames).map((k) => ({ ...item(k), operator: true })),
+    );
   const raw = all.last?.raw?.data;
   if (raw && typeof raw === "object")
     add(
@@ -183,8 +221,27 @@ export function choices(all, { target, rows, display, mode }) {
   return groups;
 }
 // Preserve the on-disk representation so older blueprints still run unchanged.
+const binaryNames = Object.fromEntries(
+  Object.entries(operatorNames).filter(([k]) => /^[^a-z一-龥]/.test(k)),
+);
+const symbols = {
+  ...operatorNames,
+  ...functionNames,
+  true: "真",
+  false: "假",
+  "===": "严格等于",
+  "!==": "严格不等于",
+  "!": "逻辑取反",
+  "?": "成立时取",
+  ":": "否则取",
+  clamp: "限制范围",
+  split: "拆分文本",
+  contains: "包含文本",
+  starts: "以此开头",
+  ends: "以此结尾",
+};
 const refs =
-  /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?<![\p{L}\p{N}_$])(?:(?:e|v|local|row|lists|device)(?:\.[\p{L}_$][\p{L}\p{N}_$]*|\[(?:\d+|"(?:[^"\\]|\\.)*")\])+|(?:now|index)\b)/gu;
+  /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?<![\p{L}\p{N}_$])(?:(?:e|v|local|row|lists|device|devices)(?:\.[\p{L}_$][\p{L}\p{N}_$]*|\[(?:\d+|"(?:[^"\\]|\\.)*")\])+|(?:now|index|image_[0-9a-f]{64})\b)|\b(?:true|false)\b|\b[a-z]+(?=\()|===|!==|==|!=|>=|<=|&&|\|\||\*\*|[+*/%><!?:-]/gu;
 export function parts(value, mode) {
   const text = String(value ?? "");
   const result = [];
@@ -199,7 +256,11 @@ export function parts(value, mode) {
     if (/^["']/.test(raw)) continue;
     if (start < match.index) result.push(text.slice(start, match.index));
     const path = match[1] ?? raw;
-    result.push({ raw, label: formatLabel(path), kind: "value" });
+    result.push({
+      raw,
+      label: formatLabel(path),
+      kind: Object.hasOwn(symbols, path) ? "operator" : "value",
+    });
     start = match.index + raw.length;
   }
   if (start < text.length) result.push(text.slice(start));

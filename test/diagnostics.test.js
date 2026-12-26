@@ -113,6 +113,8 @@ test("V4 answers app ping, emits heartbeat, preserves session and logs peer clos
   for (let n = 0; n < 20 && pongs !== 6; n++) await wait(15);
   assert.equal(pongs, 6);
   assert.ok(heartbeats >= 2);
+  assert.ok(dg.status().links[0].replies >= 2);
+  assert.ok(dg.status().links[0].pongs >= 2);
   assert.equal(dg.status().slots.length, 1);
   ws.close(1000, "test_close");
   await once(ws, "close");

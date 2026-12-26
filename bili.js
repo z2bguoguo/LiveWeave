@@ -18,6 +18,25 @@ const aliases = {
   PREPARING: "end",
   LIVE_END: "end",
 };
+export function mediaURL(value) {
+  if (typeof value !== "string") return "";
+  try {
+    const u = new URL(value.startsWith("//") ? "https:" + value : value);
+    if (
+      !["http:", "https:"].includes(u.protocol) ||
+      (!u.hostname.endsWith(".hdslb.com") &&
+        !u.hostname.endsWith(".biliimg.com")) ||
+      u.username ||
+      u.password ||
+      u.port
+    )
+      return "";
+    u.protocol = "https:";
+    return u.href;
+  } catch {
+    return "";
+  }
+}
 export function normalize(raw) {
   const cmd = String(raw.cmd || "").split(":")[0],
     k = cmd.replace(/^LIVE_OPEN_PLATFORM_/, "");
@@ -31,6 +50,29 @@ export function normalize(raw) {
   return {
     type,
     cmd,
+    avatar: mediaURL(
+      d.uface ||
+        d.face ||
+        u.face ||
+        u.uface ||
+        d.uinfo?.base?.face ||
+        i[0]?.[15]?.user?.base?.face ||
+        i[0]?.[15]?.uinfo?.base?.face,
+    ),
+    giftImage: mediaURL(
+      d.gift_icon ||
+        d.gift_info?.img_basic ||
+        d.gift_info?.img_dynamic ||
+        d.giftIcon,
+    ),
+    giftId: d.gift_id ?? d.giftId,
+    guardLevel: d.guard_level ?? i[7] ?? 0,
+    medal: d.fans_medal_level ?? i[3]?.[0] ?? 0,
+    messageId: d.message_id ?? d.id,
+    ids: d.message_ids ?? d.ids ?? [],
+    duration: d.time ?? d.duration,
+    room: d.room_id ?? d.roomid ?? raw.roomid,
+    time: d.timestamp ?? d.start_time ?? Math.floor(Date.now() / 1000),
     user:
       i[2]?.[1] ??
       d.uname ??
@@ -215,7 +257,9 @@ export function connector(emit, status, journal) {
       });
       ws.addEventListener("MESSAGE", ({ data }) => {
         if (!s.dead) {
-          emit(normalize(data));
+          const event = normalize(data);
+          event.room ??= args[0];
+          emit(event);
           if (data.cmd === "LIVE_OPEN_PLATFORM_GAME_END") stop();
         }
       });

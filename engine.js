@@ -1,5 +1,11 @@
 import jsep from "jsep";
-import { spec, validEdge, flowPorts, isPure } from "./public/schema.js";
+import {
+  spec,
+  validEdge,
+  flowPorts,
+  inputFields,
+  peripherals,
+} from "./public/schema.js";
 const bad = (k) =>
   ["constructor", "prototype", "__proto__"].includes(String(k));
 function read(o, k) {
@@ -71,6 +77,8 @@ export function expr(s, ctx) {
       case "Literal":
         return n.value;
       case "Identifier":
+        if (/^image_[0-9a-f]{64}$/.test(n.name))
+          return "/media/" + n.name.slice(6);
         return read(ctx, n.name);
       case "MemberExpression":
         return read(
@@ -133,15 +141,20 @@ export function validate(c) {
       )
         throw Error("节点无效");
       if (
+        n.type === "device" &&
+        (!Object.hasOwn(peripherals, n.data.family) ||
+          !Object.hasOwn(peripherals[n.data.family].actions, n.data.action))
+      )
+        throw Error("设备或操作无效");
+      if (
         n.type === "event" &&
         n.data.event === "key" &&
         (!/^(Ctrl\+)?(Alt\+)?(Shift\+)?(F(?:[1-9]|1[0-2])|[A-Z0-9])$/.test(
           n.data.key,
         ) ||
-          n.data.key === "Ctrl+Alt+F9" ||
           (!n.data.key.includes("+") && !n.data.key.startsWith("F")))
       )
-        throw Error("快捷键需要组合键或 F1–F12，Ctrl+Alt+F9 为急停保留");
+        throw Error("快捷键需要组合键或 F1–F12");
     }
     for (const l of f.edges) {
       const key = JSON.stringify(
@@ -162,6 +175,7 @@ export const empty = () => ({
   labels: {},
   last: {},
   device: {},
+  devices: { dg: {} },
 });
 export function engine(state, output, journal) {
   const gates = new Map();
@@ -219,7 +233,10 @@ export function engine(state, output, journal) {
           x = get("condition") ? get("a") : get("b");
           break;
         case "fn":
-          x = call(funcs, d.func, get("value"));
+          x =
+            d.func === "random"
+              ? Math.random()
+              : call(funcs, d.func, get("value"));
           break;
         default:
           throw Error("无效数据源");
@@ -301,6 +318,8 @@ export function engine(state, output, journal) {
             text: check(String(get("template"))),
             user: e.user,
             uid: e.uid,
+            avatar: e.avatar,
+            giftImage: e.giftImage,
             count: e.count,
             price: e.price,
             gift: e.gift,
@@ -329,12 +348,16 @@ export function engine(state, output, journal) {
         case "log":
           output("log", String(get("template")));
           break;
-        case "dg":
-          output("dg", { ...d, value: +get("value"), ms: +get("ms") });
+        case "device": {
+          const op = { family: d.family, action: d.action };
+          for (const field of inputFields(n.type, d).slice(2))
+            op[field] = ["value", "ms"].includes(field)
+              ? Number(get(field))
+              : d[field];
+          output("device", op);
+          if (d.action === "急停") return;
           break;
-        case "stop":
-          output("stop");
-          return;
+        }
       }
       const edge = f.edges.find(
         (l) => l.source === n.id && l.sourceHandle === port,

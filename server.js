@@ -1,3 +1,5 @@
+import { updater } from "./update.js";
+import { createHash } from "node:crypto";
 import { loginSession } from "./login.js";
 import { createJournal } from "./journal.js";
 import http from "node:http";
@@ -8,7 +10,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import QRCode from "qrcode";
-import { initial } from "./public/schema.js";
+import { initial, migrate, events, emergencySources } from "./public/schema.js";
 import { engine, validate, empty, expr } from "./engine.js";
 import { connector } from "./bili.js";
 import { device, waves } from "./device.js";
@@ -20,6 +22,41 @@ db.exec(
   "PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS store(k TEXT PRIMARY KEY, body TEXT NOT NULL)",
 );
 const journal = createJournal({ dir: process.env.LOG_DIR || "logs" });
+const updates = updater(journal);
+db.exec(
+  "CREATE TABLE IF NOT EXISTS images(id TEXT PRIMARY KEY,name TEXT NOT NULL,mime TEXT NOT NULL,body BLOB NOT NULL)",
+);
+const images = () =>
+  db.prepare("SELECT id,name FROM images ORDER BY rowid DESC").all();
+function uploadImage(b) {
+  const match =
+    /^data:image\/(png|jpeg|gif|webp);base64,([a-zA-Z0-9+/]+=*)$/.exec(
+      String(b.src),
+    );
+  if (!match) throw Error("支持 PNG、JPEG、GIF、WebP 图片");
+  const buf = Buffer.from(match[2], "base64");
+  if (!buf.length || buf.length > 5242880)
+    throw Error("单张图片请控制在 5 MiB 内");
+  const magic = {
+    png: "89504e470d0a1a0a",
+    jpeg: "ffd8ff",
+    gif: "47494638",
+    webp: "52494646",
+  };
+  if (
+    !buf.subarray(0, 8).toString("hex").startsWith(magic[match[1]]) ||
+    (match[1] === "webp" && buf.toString("ascii", 8, 12) !== "WEBP")
+  )
+    throw Error("图片格式不符");
+  const id = createHash("sha256").update(buf).digest("hex");
+  db.prepare("INSERT OR IGNORE INTO images VALUES(?,?,?,?)").run(
+    id,
+    String(b.name || "图片").slice(0, 96),
+    "image/" + match[1],
+    buf,
+  );
+  return { id, images: images() };
+}
 const login = loginSession(journal.request);
 let callId = 0;
 journal.info("process.start", {
@@ -56,7 +93,7 @@ const put = (k, v) => {
     ms: +(performance.now() - start).toFixed(3),
   });
 };
-let config = load("config", initial),
+let config = migrate(load("config", initial)),
   state = load("state", empty()),
   source = "未连接",
   child,
@@ -75,7 +112,7 @@ try {
   console.warn("无法枚举局域网网卡");
 }
 if (!ips.length) ips.push("127.0.0.1");
-const panic = "Ctrl+Alt+F9";
+
 function log(msg, persist = true) {
   if (persist) journal.info("operation", { message: msg });
   logs.unshift(
@@ -90,7 +127,12 @@ function log(msg, persist = true) {
 const server = http.createServer((req, res) =>
     journal.scope({ request: ++callId }, () => route(req, res)),
   ),
-  dg = device(server, dispatch, log, journal);
+  dg = device(
+    server,
+    (e) => dispatch({ ...e, family: "dg" }, "dg"),
+    log,
+    journal,
+  );
 const bili = connector(
   (e) => dispatch(e, "bili"),
   (s) => {
@@ -103,7 +145,7 @@ function halt() {
   abort.abort();
   abort = new AbortController();
   dg.stop();
-  log("已锁定设备并取消等待任务");
+  log("已锁定 DG-LAB 并取消等待任务");
 }
 function output(k, v, signal) {
   journal.trace("flow.output", {
@@ -112,8 +154,14 @@ function output(k, v, signal) {
   });
   if (k === "delay") return sleep(v, null, { signal });
   if (k === "log") log(v);
-  if (k === "dg") dg.command(v);
-  if (k === "stop") halt();
+  if (k === "device" && v.family === "dg") {
+    if (v.action === "急停") {
+      dg.stop();
+      log("DG-LAB 已急停并锁定");
+      return;
+    }
+    dg.command({ value: 0, ms: 1000, ...v });
+  }
 }
 let run = engine(state, output, journal),
   dirty = false;
@@ -150,10 +198,20 @@ function handleEvent(e, kind, target) {
     }
   }
   state.device = dg.status();
+  state.devices = { dg: state.device };
+  if (e.type === "feedback") e.feedback = e.value;
+  if (e.type === "device") {
+    e.connected = state.device.links.length > 0;
+    e.deviceCount = state.device.slots.length;
+  }
   if (kind !== "timer" && e.type !== "popularity") {
     state.last = e;
     log(
-      [e.type, e.user, e.text || e.gift || e.value || e.cmd].join(" "),
+      [
+        events[e.type] || e.type,
+        e.user,
+        e.text || e.gift || e.value || e.cmd,
+      ].join(" "),
       false,
     );
   }
@@ -171,7 +229,13 @@ function handleEvent(e, kind, target) {
             : d.event !== e.type
       )
         continue;
-      if (e.type === "key" && e.key !== d.key) continue;
+      if (
+        e.type === "key" &&
+        (e.key !== d.key ||
+          (kind === "global" &&
+            (d.scope !== "global" || emergencySources(f).has(n.id))))
+      )
+        continue;
       if (busy >= 128) {
         log("并发任务过多，已跳过");
         return;
@@ -208,17 +272,30 @@ function handleEvent(e, kind, target) {
 const timers = new Map();
 function bindings() {
   timers.clear();
-  const list = new Set([panic]);
+  const list = new Set(),
+    reserved = new Set();
+  for (const f of config.flows)
+    if (f.enabled) {
+      const stops = emergencySources(f);
+      for (const n of f.nodes)
+        if (n.type === "event" && n.data.event === "key" && stops.has(n.id))
+          reserved.add(n.data.key);
+    }
   for (const f of config.flows)
     if (f.enabled)
       for (const n of f.nodes)
         if (n.type === "event") {
-          if (n.data.event === "key") list.add(n.data.key);
+          if (
+            n.data.event === "key" &&
+            n.data.scope === "global" &&
+            !reserved.has(n.data.key)
+          )
+            list.add(n.data.key);
           if (n.data.event === "timer") timers.set(n, Date.now());
         }
   child?.kill();
   keys = [];
-  if (process.platform !== "win32") return;
+  if (process.platform !== "win32" || !list.size) return;
   const ps = (child = spawn(
     process.cwd() + "\\Hotkeys.exe",
     [String(process.pid), [...list].join(",")],
@@ -240,7 +317,7 @@ function bindings() {
     journal.trace("hotkey.service", { tag, key });
     if (tag === "OK") keys.push(key);
     if (tag === "FAIL") log("快捷键被占用 " + key);
-    if (tag === "KEY") key === panic ? halt() : dispatch({ type: "key", key });
+    if (tag === "KEY") dispatch({ type: "key", key }, "global");
   });
 }
 bindings();
@@ -257,14 +334,22 @@ setInterval(() => {
     }
     if (Date.now() - t >= Math.max(500, ms || 1000)) {
       timers.set(n, Date.now());
-      dispatch({ type: "timer" }, "timer", n);
+      dispatch(
+        {
+          type: "timer",
+          time: Date.now(),
+          interval: Math.max(500, ms || 1000),
+        },
+        "timer",
+        n,
+      );
     }
   }
 }, 200);
 function flush() {
   if (!dirty) return;
   dirty = false;
-  const { last, device, ...persist } = state;
+  const { last, device, devices, ...persist } = state;
   try {
     put("state", persist);
   } catch (err) {
@@ -277,6 +362,7 @@ let prev = "";
 setInterval(() => {
   if (!clients.size) return;
   state.device = dg.status();
+  state.devices = { dg: state.device };
   const data = JSON.stringify({ state, logs, source, keys });
   if (prev === data) return;
   prev = data;
@@ -298,7 +384,7 @@ async function route(req, res) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+    "default-src 'self'; img-src 'self' data: https://*.hdslb.com https://*.biliimg.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
   );
   const host = req.headers.host;
   if (
@@ -320,6 +406,15 @@ async function route(req, res) {
     }),
   );
   try {
+    if (/^\/media\/[a-f0-9]{64}$/.test(path)) {
+      const image = db
+        .prepare("SELECT mime,body FROM images WHERE id=?")
+        .get(path.slice(7));
+      if (!image) return res.writeHead(404).end();
+      res.setHeader("Content-Type", image.mime);
+      res.setHeader("Cache-Control", "private,max-age=86400,immutable");
+      return res.end(image.body);
+    }
     if (Object.hasOwn(files, path)) {
       const file = files[path];
       res.setHeader(
@@ -348,6 +443,8 @@ async function route(req, res) {
           keys,
           waves,
           win: process.platform === "win32",
+          update: updates.state,
+          images: images(),
         }),
       );
     if (
@@ -360,18 +457,39 @@ async function route(req, res) {
     req.setEncoding("utf8");
     for await (const chunk of req) {
       data += chunk;
-      if (data.length > 2e6) throw Error("配置过大");
+      if (data.length > (path === "/media/upload" ? 7100000 : 2e6))
+        throw Error("配置过大");
     }
     const b = JSON.parse(data);
     let result = {};
     if (
-      !["/login/poll", "/login/status", "/logging/status", "/qr"].includes(path)
+      ![
+        "/login/poll",
+        "/login/status",
+        "/logging/status",
+        "/update/status",
+        "/qr",
+      ].includes(path)
     )
       journal.info("http.operation", {
         endpoint,
         mode: path === "/connect" ? b.mode : undefined,
       });
     switch (path) {
+      case "/media/upload":
+        result = uploadImage(b);
+        break;
+      case "/update/status":
+        result = updates.state;
+        break;
+      case "/update/auto":
+        updates.configure(b.auto);
+        result = updates.state;
+        break;
+      case "/update/check":
+        updates.check(!!b.download);
+        result = updates.state;
+        break;
       case "/logging/status":
         result = journal.status();
         break;
@@ -421,7 +539,9 @@ async function route(req, res) {
         dg.arm(b.id, b.cap);
         break;
       case "/halt":
-        halt();
+      case "/devices/dg/stop":
+        dg.stop();
+        log("DG-LAB 已急停并锁定");
         break;
       case "/rotate":
         halt();
@@ -446,7 +566,8 @@ async function route(req, res) {
         break;
       }
       case "/key":
-        if (!keys.includes(b.key)) dispatch({ type: "key", key: b.key });
+        if (!keys.includes(b.key))
+          dispatch({ type: "key", key: b.key }, "page");
         break;
       case "/test": {
         const preview = structuredClone(state),
@@ -454,7 +575,18 @@ async function route(req, res) {
         validate(b.config);
         const simulate = engine(
           preview,
-          (k, v) => trace.push(k + " " + JSON.stringify(v)),
+          (k, v) =>
+            trace.push(
+              { device: "设备", log: "日志", delay: "延时" }[k] +
+                " " +
+                (k === "device"
+                  ? "DG-LAB · " +
+                    v.action +
+                    " " +
+                    (v.channel || "") +
+                    (v.value ?? "")
+                  : String(v)),
+            ),
           journal,
         );
         preview.last = b.e;
@@ -511,9 +643,21 @@ async function route(req, res) {
     res.writeHead(400).end(JSON.stringify({ error: err.message }));
   }
 }
+console.log("引力台 · " + updates.state.version);
+server.on("error", (err) => {
+  const message =
+    err.code === "EADDRINUSE"
+      ? "端口 " + port + " 已被占用，请先关闭旧版终端，再启动本版本。"
+      : err.message;
+  console.error(message);
+  journal.fail("server.listen", { message });
+  child?.kill();
+  process.exit(1);
+});
 server.listen(port, "0.0.0.0", () => {
   const url = "http://127.0.0.1:" + port;
-  console.log("Bili DG-LAB   " + url);
+  updates.start();
+  console.log("引力台   " + url);
   console.log("日志目录 " + journal.status().dir);
   journal.info("server.ready", { interfaces: ips.length });
   if (process.platform === "win32" && process.argv.includes("--open"))

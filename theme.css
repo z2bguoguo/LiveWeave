@@ -637,3 +637,109 @@ pre {
 .nodeMenu .menuBody > div + div button {
   color: #e9eaf5;
 }
+.nodeMenu.grouped {
+  width: 448px;
+}
+.nodeMenu.grouped .menuBody {
+  grid-template-columns: 122px 143px 1fr;
+}
+.grouped .menuBody > div:nth-child(2) {
+  border-right: 1px solid #353a4b;
+  padding-right: 6px;
+}
+.liveConnect {
+  display: block;
+  max-width: 600px;
+}
+.peripherals .cards,
+.devicebar {
+  max-width: 1080px;
+  margin: auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.devicebar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  position: sticky;
+  top: -30px;
+  z-index: 3;
+  padding: 18px 0;
+  background: #12141e;
+  margin-bottom: 20px;
+}
+.devicebar h2 {
+  margin: 0 0 4px;
+}
+.devicebar button {
+  font-size: 16px;
+  padding: 14px 22px;
+}
+.version {
+  position: relative;
+}
+.version > button {
+  color: #c4befd;
+  background: #302b49;
+  font-size: 12px;
+  padding: 4px 8px;
+}
+.versionBox {
+  position: absolute;
+  top: 36px;
+  left: 0;
+  z-index: 1000;
+  width: 365px;
+  background: #202433;
+  border: 1px solid #474961;
+  border-radius: 16px;
+  box-shadow: 0 16px 48px #0007;
+  padding: 20px;
+  font-size: 14px;
+  font-weight: 400;
+  white-space: normal;
+  letter-spacing: normal;
+}
+.versionBox a {
+  color: #baaaff;
+}
+.formats {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 10px 0;
+}
+.formats button,
+.formats label,
+.formats select {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  margin: 0;
+  width: auto;
+  padding: 5px;
+  background: #30354b;
+  border-radius: 6px;
+  cursor: pointer;
+  color: #ddd;
+}
+.formats input[type="color"] {
+  width: 26px;
+  height: 22px;
+  padding: 0;
+}
+.formats .fileUpload {
+  color: #89e8d6;
+}
+.formats input[hidden] {
+  display: none;
+}
+.missing {
+  color: #cabffe;
+  font-size: 0.8em;
+}
+.block strong {
+  cursor: help;
+}

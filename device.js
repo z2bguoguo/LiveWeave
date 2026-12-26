@@ -30,6 +30,10 @@ export function device(
     const match = x?.t === "resp" && p.requests.get(x.reqId);
     if (match) {
       rpcMs = +(performance.now() - match.at).toFixed(2);
+      if (match.op === "ping" && !x.error) {
+        p.replies++;
+        p.latency = rpcMs;
+      }
       p.requests.delete(x.reqId);
     }
     report(p, "trace", "ws." + dir, {
@@ -136,6 +140,7 @@ export function device(
     selected = null;
     cap = 0;
   }
+  let lastClose = null;
   function status() {
     const slots = [];
     for (const p of peers.values())
@@ -146,7 +151,26 @@ export function device(
           props: d.props,
           hasDevice: d.slotState?.hasDevice,
         });
-    return { slots, until, cap, levels: [...levels], target: selected?.id };
+    return {
+      slots,
+      until,
+      cap,
+      levels: [...levels],
+      target: selected?.id,
+      lastClose,
+      links: Array.from(peers.values(), (p) => ({
+        protocol: p.ble ? "BLE" : "V" + p.v,
+        ref: p.id.slice(0, 8),
+        opened: p.opened,
+        rx: p.rx,
+        tx: p.tx,
+        appPings: p.appPings,
+        probes: p.probes,
+        replies: p.replies,
+        pongs: p.pongs,
+        latency: p.latency,
+      })),
+    };
   }
   function arm(id, max) {
     stop();
@@ -260,6 +284,16 @@ export function device(
   const bleClock = setInterval(() => {
     if (selected?.p.ble) tick(selected.p);
   }, 100).unref();
+  function slotValues(slot) {
+    const { props = {}, slotState = {} } = slot || {};
+    return {
+      a: props.intensityA,
+      b: props.intensityB,
+      power: props.power,
+      maxA: slotState.channelA?.intensityMax,
+      maxB: slotState.channelB?.intensityMax,
+    };
+  }
   function receive(p, m) {
     if (p.ble) {
       if (m.ack) {
@@ -302,6 +336,13 @@ export function device(
     if (m.type === "pong" || m.type === "heartbeat") return;
     const x = m.data;
     if (m.type !== "message" || !x) return;
+    if (x.t === "req" && x.m === "ping") {
+      send(p, {
+        type: "message",
+        data: { t: "resp", reqId: x.reqId, result: Date.now() },
+      });
+      return;
+    }
     if (x.error) {
       report(p, "fail", "rpc.error", { request: x.reqId, reason: x.error });
       log("设备响应 " + String(x.error).slice(0, 80));
@@ -330,6 +371,9 @@ export function device(
     if (x.ev || x.result?.devices)
       emit({
         type: x.ev === "slots.patch" ? "strength" : "device",
+        ...(x.ev === "slots.patch"
+          ? slotValues(p.slots.get(x.slots?.[0]?.slotId))
+          : {}),
         raw: x,
         cmd: x.ev || "devices.get",
         value: x.slots?.[0]?.props?.intensityA,
@@ -375,6 +419,9 @@ export function device(
         rx: 0,
         tx: 0,
         appPings: 0,
+        probes: 0,
+        replies: 0,
+        pongs: 0,
         requests: new Map(),
       };
       peers.set(p.id, p);
@@ -389,6 +436,7 @@ export function device(
       });
       ws.on("pong", () => {
         p.lastRx = p.lastPong = Date.now();
+        p.pongs++;
         report(p, "trace", "transport.pong");
       });
       ws.on("close", (code, buf) => {
@@ -397,7 +445,22 @@ export function device(
           .toString()
           .replaceAll(p.token, "[hidden]")
           .slice(0, 110);
+        clearInterval(p.keepAlive);
+        lastClose = {
+          at: Date.now(),
+          code,
+          reason: p.cause || reason || "对端或网络断开",
+          ms,
+          rx: p.rx,
+          tx: p.tx,
+          probes: p.probes,
+          replies: p.replies,
+          pongs: p.pongs,
+        };
         report(p, "info", "close", {
+          probes: p.probes,
+          replies: p.replies,
+          pongs: p.pongs,
           code,
           reason,
           cause: p.cause || "remote_or_network",
@@ -425,7 +488,7 @@ export function device(
       ws.on("message", (buf) => {
         p.lastRx = Date.now();
         p.rx++;
-        p.probe = false;
+
         try {
           const m = JSON.parse(buf);
           const method = frame(p, "receive", m, buf.length);
@@ -455,6 +518,19 @@ export function device(
         send(p, { type: "hello", clientId: p.id });
         send(p, { type: "controller_attached", clientId: token });
         rpc(p, "devices.get");
+        // Independent of incoming traffic: app buttons and snapshot updates must not defer probes.
+        const keepAlive = () => {
+          if (ws.readyState !== 1) return;
+          send(p, { type: "heartbeat" });
+          if (!p.noProbe) {
+            p.probes++;
+            rpc(p, "ping");
+          }
+          report(p, "trace", "transport.ping_sent");
+          ws.ping();
+        };
+        keepAlive();
+        p.keepAlive = setInterval(keepAlive, heartbeatMs).unref();
       } else
         send(p, {
           type: "bind",
@@ -475,14 +551,7 @@ export function device(
         terminate(p, "peer_timeout");
         continue;
       }
-      if (!p.ble && p.v === 4) {
-        send(p, { type: "heartbeat" });
-        // The V4 app can also be probed without touching device state.
-        if (now - p.lastRx >= heartbeatMs && !p.probe && !p.noProbe) {
-          p.probe = true;
-          rpc(p, "ping");
-        }
-      }
+      if (!p.ble && p.v === 4) continue;
       if (now - (p.lastProbe || p.opened) >= 15000) {
         p.lastProbe = now;
         report(p, "trace", "transport.ping_sent");

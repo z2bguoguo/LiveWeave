@@ -1,4 +1,4 @@
-name: Windows portable
+name: 审核与发布 Windows 便携版
 on:
   push:
     branches: [main]
@@ -9,70 +9,89 @@ permissions:
   contents: read
 jobs:
   review:
+    name: 依赖审计与自动化测试
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: 检出源码
+        uses: actions/checkout@v4
+      - name: 安装 Node.js 24
+        uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - run: npm audit --audit-level=high
-      - run: npm test
-      - run: npm run build
+      - name: 安装锁定版本的依赖
+        run: npm ci
+      - name: 检查高危依赖漏洞
+        run: npm audit --audit-level=high
+      - name: 运行自动化测试
+        run: npm test
+      - name: 构建管理页与展示页
+        run: npm run build
   windows:
+    name: 构建 Windows 便携版
     needs: review
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: 检出源码
+        uses: actions/checkout@v4
+      - name: 安装 Node.js 24
+        uses: actions/setup-node@v4
         with:
           node-version: 24
           architecture: x64
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
-      - name: Build and smoke test portable runtime
+      - name: 安装锁定版本的依赖
+        run: npm ci
+      - name: 运行自动化测试
+        run: npm test
+      - name: 构建管理页与展示页
+        run: npm run build
+      - name: 编译快捷键服务、打包并验证启动
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           New-Item release -ItemType Directory
+          @{number=[int]$env:GITHUB_RUN_NUMBER; commit=$env:GITHUB_SHA} | ConvertTo-Json | Set-Content release/build.json -Encoding utf8
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /r:System.Windows.Forms.dll /out:release\Hotkeys.exe Hotkeys.cs
-          if ($LASTEXITCODE) { throw 'Hotkey compilation failed' }
+          if ($LASTEXITCODE) { throw '快捷键服务编译失败' }
           Copy-Item (Get-Command node.exe).Source release/node.exe
-          Copy-Item server.js,journal.js,login.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,Hotkeys.cs release
+          Copy-Item server.js,update.js,journal.js,login.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,Hotkeys.cs release
           Copy-Item public release -Recurse
           Set-Location release
           npm ci --omit=dev --ignore-scripts
-          if ($LASTEXITCODE) { throw 'Production dependency installation failed' }
+          if ($LASTEXITCODE) { throw '运行依赖安装失败' }
           $env:DATA_DIR = "$env:RUNNER_TEMP\studio-test"
           $env:LOG_DIR = "$env:RUNNER_TEMP\studio-logs"
           $p = Start-Process .\node.exe -ArgumentList 'server.js' -PassThru
           try {
             Start-Sleep 4
             $c = Invoke-RestMethod http://127.0.0.1:17861/init
-            if (!$c.config.flows.Count) { throw 'Missing config' }
-            if ($c.keys -notcontains "Ctrl+Alt+F9") { throw "Global emergency hotkey failed to register" }
+            if (!$c.config.flows.Count) { throw '蓝图配置缺失' }
+            if ($c.update.current -ne [int]$env:GITHUB_RUN_NUMBER) { throw "版本号不匹配" }
+            if ($c.keys.Count -ne 0) { throw "未配置快捷键时不应注册全局按键" }
             Invoke-WebRequest http://127.0.0.1:17861/overlay
-            if (!(Get-ChildItem $env:LOG_DIR -Filter "*.log")) { throw "No runtime logs written" }
+            if (!(Get-ChildItem $env:LOG_DIR -Filter "*.log")) { throw "未生成运行日志" }
           } finally { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue }
           Set-Location ..
           tar.exe -a -cf BiliDG-Windows-x64.zip -C release .
-      - uses: actions/upload-artifact@v4
+      - name: 上传便携包
+        uses: actions/upload-artifact@v4
         with:
           name: BiliDG-Windows-x64
           path: BiliDG-Windows-x64.zip
           compression-level: 0
   publish:
+    name: 发布正式版
     needs: windows
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - name: 下载构建产物
+        uses: actions/download-artifact@v4
         with:
           name: BiliDG-Windows-x64
-      - env:
+      - name: 创建 GitHub 正式版
+        env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-$GITHUB_RUN_NUMBER" BiliDG-Windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Windows x64 · $GITHUB_RUN_NUMBER" --generate-notes
+        run: gh release create "build-$GITHUB_RUN_NUMBER" BiliDG-Windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "引力台 · Windows x64 · 第 $GITHUB_RUN_NUMBER 版" --generate-notes
