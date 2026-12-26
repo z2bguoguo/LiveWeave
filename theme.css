@@ -468,3 +468,14 @@ pre {
   background: #354367;
   color: #ecf3ff;
 }
+.logSwitch {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: white;
+}
+.logSwitch input {
+  width: 16px;
+  height: 16px;
+  accent-color: #957aff;
+}

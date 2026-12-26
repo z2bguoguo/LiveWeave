@@ -4,7 +4,75 @@ import { COYOTE_WAVEFORMS } from "dglab-kit";
 export const waves = Object.fromEntries(
   Object.entries(COYOTE_WAVEFORMS).map(([key, v]) => [key, v.label.cn]),
 );
-export function device(server, emit, log) {
+export function device(
+  server,
+  emit,
+  log,
+  journal,
+  { heartbeatMs = 2000, timeoutMs = 30000 } = {},
+) {
+  function report(p, level, event, fields = {}) {
+    journal?.[level]("dg." + event, {
+      peer: p.id.slice(0, 8),
+      protocol: p.ble ? "BLE" + p.v : "V" + p.v,
+      ...fields,
+    });
+  }
+  function frame(p, dir, m, bytes) {
+    const x = m?.data,
+      op = x?.m || x?.ev;
+    let rpcMs;
+    if (x?.t === "req" && dir === "send") {
+      if (p.requests.size >= 128)
+        p.requests.delete(p.requests.keys().next().value);
+      p.requests.set(x.reqId, { at: performance.now(), op });
+    }
+    const match = x?.t === "resp" && p.requests.get(x.reqId);
+    if (match) {
+      rpcMs = +(performance.now() - match.at).toFixed(2);
+      p.requests.delete(x.reqId);
+    }
+    report(p, "trace", "ws." + dir, {
+      bytes,
+      type: m?.type ?? (p.ble ? "ble" : "unknown"),
+      operation: op || match?.op,
+      reqId: x?.reqId,
+      rpcMs,
+      error: x?.error,
+      kind: x?.t,
+      action: x?.action,
+      devices: (x?.result?.devices || x?.devices || x?.slots)?.map?.((d) => ({
+        type: d.type,
+        hasDevice: d.slotState?.hasDevice,
+        state: d.props?.connectState,
+        power: d.props?.power,
+        a: d.props?.intensityA,
+        b: d.props?.intensityB,
+      })),
+      command:
+        x?.m === "device.op"
+          ? {
+              t: x.data?.t,
+              c: x.data?.c,
+              d: x.data?.d,
+              v: Array.isArray(x.data?.v) ? x.data.v.length : x.data?.v,
+            }
+          : undefined,
+      v3:
+        p.v === 3 && !p.ble
+          ? String(m.message).split(":")[0].slice(0, 60)
+          : undefined,
+      levels: m?.levels,
+      ack: m?.ack,
+    });
+    return match?.op;
+  }
+  function terminate(p, cause) {
+    p.cause = cause;
+    report(p, "fail", "terminate", { cause });
+    p.ws.terminate();
+  }
+
   const wss = new WebSocketServer({ noServer: true, maxPayload: 65536 });
   let token = randomUUID(),
     selected,
@@ -16,7 +84,17 @@ export function device(server, emit, log) {
     pulseTimers = [null, null],
     last = [0, 0];
   function send(p, m) {
-    if (p?.ws.readyState === 1) p.ws.send(JSON.stringify(m));
+    if (p?.ws.readyState !== 1) return;
+    const payload = JSON.stringify(m);
+    p.tx++;
+    frame(p, "send", m, Buffer.byteLength(payload));
+    p.ws.send(payload, (err) => {
+      if (err)
+        report(p, "fail", "write.error", {
+          code: err.code,
+          message: err.message,
+        });
+    });
   }
   function rpc(p, m, data) {
     send(p, {
@@ -28,6 +106,11 @@ export function device(server, emit, log) {
     send(p, { type, clientId: p.token, targetId: p.id, message });
   }
   function clear(c, zero = true) {
+    if (selected)
+      report(selected.p, "info", "channel.clear", {
+        channel: c ? "B" : "A",
+        zero,
+      });
     if (zero) clearTimeout(timers[c]);
     clearInterval(pulseTimers[c]);
     if (!selected) return;
@@ -46,6 +129,7 @@ export function device(server, emit, log) {
     if (zero) levels[c] = 0;
   }
   function stop() {
+    if (selected) report(selected.p, "info", "locked");
     until = 0;
     clear(0);
     clear(1);
@@ -60,6 +144,7 @@ export function device(server, emit, log) {
           id: p.id + "/" + s,
           name: "V" + p.v + " · " + (d.name || s) + " · " + p.id.slice(0, 5),
           props: d.props,
+          hasDevice: d.slotState?.hasDevice,
         });
     return { slots, until, cap, levels: [...levels], target: selected?.id };
   }
@@ -72,11 +157,20 @@ export function device(server, emit, log) {
     if (!p?.slots.has(s)) throw Error("请先配对并选择设备");
     selected = { p, s, id };
     cap = max;
+    report(p, "info", "armed", { cap, seconds: 300 });
     until = Date.now() + 300000;
     clear(0);
     clear(1);
   }
   function command({ channel, action, value, ms, wave }) {
+    journal?.info("dg.command", {
+      channel,
+      action,
+      value,
+      ms,
+      wave,
+      armed: !!selected,
+    });
     if (!selected || Date.now() >= until) throw Error("设备未授权或授权已过期");
     const { p, s } = selected,
       c = channel === "B" ? 1 : 0;
@@ -143,12 +237,13 @@ export function device(server, emit, log) {
       if (target) rpc(p, "device.op", { s, c, t: 4, v: target, d, im: true });
     } else v3(p, "strength-" + (c + 1) + "+2+" + target);
     levels[c] = target;
+    report(p, "info", "channel.target", { channel, target, ms: d });
     timers[c] = setTimeout(() => clear(c), d);
   }
   function tick(p, force = false) {
     const at = Date.now();
     if (!force && p.sent) {
-      if (at - p.sent > 500) p.ws.terminate();
+      if (at - p.sent > 500) terminate(p, "ble_ack_timeout");
       return;
     }
     p.sent = at;
@@ -162,7 +257,7 @@ export function device(server, emit, log) {
     );
     send(p, { levels, frames, at });
   }
-  setInterval(() => {
+  const bleClock = setInterval(() => {
     if (selected?.p.ble) tick(selected.p);
   }, 100).unref();
   function receive(p, m) {
@@ -185,7 +280,10 @@ export function device(server, emit, log) {
         return;
       }
       if (!p.slots.size) return;
-      if (m.type === "break") return p.ws.close();
+      if (m.type === "break") {
+        p.cause = "app_break";
+        return p.ws.close(1000);
+      }
       const match = /^strength-(\d+)\+(\d+)\+(\d+)\+(\d+)$/.exec(m.message);
       if (match) {
         const [, a, b, maxA, maxB] = match.map(Number);
@@ -196,9 +294,16 @@ export function device(server, emit, log) {
         emit({ type: "feedback", value: +m.message.slice(9), raw: m });
       return;
     }
+    if (m.type === "ping") {
+      p.appPings++;
+      send(p, { type: "pong", ts: Date.now() });
+      return;
+    }
+    if (m.type === "pong" || m.type === "heartbeat") return;
     const x = m.data;
     if (m.type !== "message" || !x) return;
     if (x.error) {
+      report(p, "fail", "rpc.error", { request: x.reqId, reason: x.error });
       log("设备响应 " + String(x.error).slice(0, 80));
       if (selected?.p === p) stop();
       return;
@@ -218,6 +323,7 @@ export function device(server, emit, log) {
         ...prev,
         ...d,
         props: { ...prev?.props, ...d.props },
+        slotState: { ...prev?.slotState, ...d.slotState },
       });
     }
     if (selected?.p === p && !p.slots.has(selected.s)) stop();
@@ -225,7 +331,7 @@ export function device(server, emit, log) {
       emit({
         type: x.ev === "slots.patch" ? "strength" : "device",
         raw: x,
-        cmd: x.ev,
+        cmd: x.ev || "devices.get",
         value: x.slots?.[0]?.props?.intensityA,
       });
   }
@@ -247,8 +353,13 @@ export function device(server, emit, log) {
       !v ||
       peers.size >= 8 ||
       (!ble && req.headers.origin?.startsWith("http"))
-    )
+    ) {
+      journal?.info("dg.upgrade.rejected", {
+        protocol: v,
+        capacity: peers.size,
+      });
       return socket.destroy();
+    }
     wss.handleUpgrade(req, socket, head, (ws) => {
       const p = {
         ble,
@@ -258,20 +369,80 @@ export function device(server, emit, log) {
         ws,
         v,
         token,
-        alive: true,
+        opened: Date.now(),
+        lastRx: Date.now(),
+        lastPong: 0,
+        rx: 0,
+        tx: 0,
+        appPings: 0,
+        requests: new Map(),
       };
       peers.set(p.id, p);
-      ws.on("error", () => ws.terminate());
-      ws.on("pong", () => (p.alive = true));
-      ws.on("close", () => {
+      report(p, "info", "open", { connections: peers.size });
+      ws.on("error", (err) => {
+        report(p, "fail", "ws.error", { message: err.message, code: err.code });
+        terminate(p, "transport_error");
+      });
+      ws.on("ping", () => {
+        p.lastRx = Date.now();
+        report(p, "trace", "transport.ping");
+      });
+      ws.on("pong", () => {
+        p.lastRx = p.lastPong = Date.now();
+        report(p, "trace", "transport.pong");
+      });
+      ws.on("close", (code, buf) => {
+        const ms = Date.now() - p.opened;
+        const reason = buf
+          .toString()
+          .replaceAll(p.token, "[hidden]")
+          .slice(0, 110);
+        report(p, "info", "close", {
+          code,
+          reason,
+          cause: p.cause || "remote_or_network",
+          durationMs: ms,
+          rx: p.rx,
+          tx: p.tx,
+          appPings: p.appPings,
+          idleMs: Date.now() - p.lastRx,
+          lastPongMs: p.lastPong ? Date.now() - p.lastPong : null,
+          pending: p.requests.size,
+        });
         if (selected?.p === p) stop();
         peers.delete(p.id);
-        emit({ type: "device", text: "连接关闭" });
+        emit({
+          type: "device",
+          text:
+            "连接关闭 · " +
+            code +
+            " · " +
+            (ms / 1000).toFixed(1) +
+            " 秒 · " +
+            (p.cause || reason || "对端或网络断开"),
+        });
       });
       ws.on("message", (buf) => {
+        p.lastRx = Date.now();
+        p.rx++;
+        p.probe = false;
         try {
-          receive(p, JSON.parse(buf));
-        } catch {
+          const m = JSON.parse(buf);
+          const method = frame(p, "receive", m, buf.length);
+          if (method === "ping") {
+            if (m.data.error) {
+              p.noProbe = true;
+              report(p, "info", "probe.unsupported", { error: m.data.error });
+            }
+            return;
+          }
+          receive(p, m);
+        } catch (err) {
+          p.cause = "invalid_frame";
+          report(p, "fail", "receive.error", {
+            error: err.name,
+            bytes: buf.length,
+          });
           ws.close(1003);
         }
       });
@@ -293,20 +464,38 @@ export function device(server, emit, log) {
         });
     });
   });
-  setInterval(() => {
+  const expiry = setInterval(() => {
     if (until && Date.now() >= until) stop();
   }, 250).unref();
-  setInterval(() => {
+  const beat = setInterval(() => {
+    const now = Date.now();
     for (const p of peers.values()) {
-      if (!p.alive) {
-        p.ws.terminate();
+      if (p.ws.readyState !== 1) continue;
+      if (now - p.lastRx >= timeoutMs) {
+        terminate(p, "peer_timeout");
         continue;
       }
-      p.alive = false;
-      p.ws.ping();
-      if (!p.ble && p.v === 3) v3(p, "200", "heartbeat");
+      if (!p.ble && p.v === 4) {
+        send(p, { type: "heartbeat" });
+        // The V4 app can also be probed without touching device state.
+        if (now - p.lastRx >= heartbeatMs && !p.probe && !p.noProbe) {
+          p.probe = true;
+          rpc(p, "ping");
+        }
+      }
+      if (now - (p.lastProbe || p.opened) >= 15000) {
+        p.lastProbe = now;
+        report(p, "trace", "transport.ping_sent");
+        p.ws.ping();
+        if (!p.ble && p.v === 3) v3(p, "200", "heartbeat");
+      }
     }
-  }, 15000).unref();
+  }, heartbeatMs).unref();
+  server.once("close", () => {
+    clearInterval(beat);
+    clearInterval(expiry);
+    clearInterval(bleClock);
+  });
   return {
     status,
     command,
@@ -314,7 +503,10 @@ export function device(server, emit, log) {
     stop,
     rotate() {
       stop();
-      for (const p of peers.values()) p.ws.close();
+      for (const p of peers.values()) {
+        p.cause = "pairing_rotated";
+        p.ws.close(1000, "pairing_rotated");
+      }
       token = randomUUID();
     },
     url(ip, v) {

@@ -1,5 +1,5 @@
 import { loginSession } from "./login.js";
-const login = loginSession();
+import { createJournal } from "./journal.js";
 import http from "node:http";
 import { networkInterfaces } from "node:os";
 import { readFileSync, mkdirSync } from "node:fs";
@@ -19,14 +19,43 @@ const db = new DatabaseSync(dir + "/studio.sqlite");
 db.exec(
   "PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS store(k TEXT PRIMARY KEY, body TEXT NOT NULL)",
 );
+const journal = createJournal({ dir: process.env.LOG_DIR || "logs" });
+const login = loginSession(journal.request);
+let callId = 0;
+journal.info("process.start", {
+  node: process.version,
+  platform: process.platform,
+  port,
+  pid: process.pid,
+});
+process.on("exit", () => journal.close());
+process.on("uncaughtExceptionMonitor", (err) =>
+  journal.fail("process.exception", {
+    name: err.name,
+    code: err.code,
+    stack: err.stack?.split("\n").slice(1, 8).join(" "),
+  }),
+);
 const load = (k, d) =>
   JSON.parse(
     db.prepare("SELECT body FROM store WHERE k=?").get(k)?.body || "null",
   ) ?? d;
-const put = (k, v) =>
-  db
-    .prepare("INSERT OR REPLACE INTO store VALUES(?,?)")
-    .run(k, JSON.stringify(v));
+journal.setDebug(
+  process.env.DEBUG_LOG === undefined
+    ? load("debugLog", false)
+    : process.env.DEBUG_LOG === "1",
+);
+const put = (k, v) => {
+  const start = performance.now();
+  db.prepare("INSERT OR REPLACE INTO store VALUES(?,?)").run(
+    k,
+    JSON.stringify(v),
+  );
+  journal.trace("sqlite.put", {
+    key: k,
+    ms: +(performance.now() - start).toFixed(3),
+  });
+};
 let config = load("config", initial),
   state = load("state", empty()),
   source = "未连接",
@@ -47,20 +76,28 @@ try {
 }
 if (!ips.length) ips.push("127.0.0.1");
 const panic = "Ctrl+Alt+F9";
-function log(msg) {
+function log(msg, persist = true) {
+  if (persist) journal.info("operation", { message: msg });
   logs.unshift(
-    new Date().toLocaleTimeString("zh-CN") + "   " + String(msg).slice(0, 260),
+    new Date().toTimeString().slice(0, 8) +
+      "." +
+      String(Date.now() % 1000).padStart(3, "0") +
+      "   " +
+      String(msg).slice(0, 260),
   );
   logs.length = Math.min(80, logs.length);
 }
-const server = http.createServer(route),
-  dg = device(server, dispatch, log);
+const server = http.createServer((req, res) =>
+    journal.scope({ request: ++callId }, () => route(req, res)),
+  ),
+  dg = device(server, dispatch, log, journal);
 const bili = connector(
   (e) => dispatch(e, "bili"),
   (s) => {
     source = s;
     log(s);
   },
+  journal,
 );
 function halt() {
   abort.abort();
@@ -69,15 +106,41 @@ function halt() {
   log("已锁定设备并取消等待任务");
 }
 function output(k, v, signal) {
+  journal.trace("flow.output", {
+    kind: k,
+    delay: k === "delay" ? v : undefined,
+  });
   if (k === "delay") return sleep(v, null, { signal });
   if (k === "log") log(v);
   if (k === "dg") dg.command(v);
   if (k === "stop") halt();
 }
-let run = engine(state, output),
+let run = engine(state, output, journal),
   dirty = false;
 const seen = new Set();
 function dispatch(e, kind = "", target) {
+  return journal.scope({ eventId: ++callId }, () =>
+    handleEvent(e, kind, target),
+  );
+}
+function handleEvent(e, kind, target) {
+  journal.trace("event.dispatch", {
+    kind,
+    type: e.type,
+    command: e.cmd,
+    count: e.count,
+    price: e.price,
+    key: e.key,
+    value: e.value,
+    textLength: e.text?.length,
+  });
+  if (e.type !== "popularity" && e.type !== "strength")
+    journal.info("event.received", {
+      type: e.type,
+      command: e.cmd,
+      key: e.key,
+      count: e.count,
+    });
   if (kind === "bili") {
     const id = e.raw?.data?.msg_id;
     if (id && seen.has(id)) return;
@@ -89,7 +152,10 @@ function dispatch(e, kind = "", target) {
   state.device = dg.status();
   if (kind !== "timer" && e.type !== "popularity") {
     state.last = e;
-    log([e.type, e.user, e.text || e.gift || e.value || e.cmd].join(" "));
+    log(
+      [e.type, e.user, e.text || e.gift || e.value || e.cmd].join(" "),
+      false,
+    );
   }
   for (const f of config.flows) {
     if (!f.enabled) continue;
@@ -111,14 +177,30 @@ function dispatch(e, kind = "", target) {
         return;
       }
       busy++;
-      run(f, n, e, abort.signal)
-        .catch((err) => {
-          if (err.name !== "AbortError") log(f.name + " · " + err.message);
-        })
-        .finally(() => {
-          busy--;
-          dirty = true;
-        });
+      journal.scope({ run: ++callId, blueprint: f.name }, () => {
+        const at = performance.now();
+        journal.info("flow.start", { node: n.id, trigger: e.type });
+        run(f, n, e, abort.signal)
+          .then(() =>
+            journal.info("flow.end", {
+              ms: +(performance.now() - at).toFixed(2),
+            }),
+          )
+          .catch((err) => {
+            if (err.name === "AbortError") journal.info("flow.cancel");
+            else {
+              journal.fail("flow.error", {
+                message: err.message,
+                stack: err.stack?.split("\n").slice(1, 6).join(" "),
+              });
+              log(f.name + " · " + err.message, false);
+            }
+          })
+          .finally(() => {
+            busy--;
+            dirty = true;
+          });
+      });
     }
   }
   dirty = true;
@@ -155,6 +237,7 @@ function bindings() {
   createInterface({ input: ps.stdout }).on("line", (line) => {
     if (ps !== child) return;
     const [tag, key] = line.split(" ");
+    journal.trace("hotkey.service", { tag, key });
     if (tag === "OK") keys.push(key);
     if (tag === "FAIL") log("快捷键被占用 " + key);
     if (tag === "KEY") key === panic ? halt() : dispatch({ type: "key", key });
@@ -175,6 +258,7 @@ function flush() {
   try {
     put("state", persist);
   } catch (err) {
+    journal.fail("sqlite.error", { code: err.code });
     log(err.message);
   }
 }
@@ -186,6 +270,10 @@ setInterval(() => {
   const data = JSON.stringify({ state, logs, source, keys });
   if (prev === data) return;
   prev = data;
+  journal.trace("sse.broadcast", {
+    clients: clients.size,
+    bytes: Buffer.byteLength(data),
+  });
   for (const res of clients)
     if (!res.writableNeedDrain) res.write("data: " + data + "\n\n");
 }, 180);
@@ -210,6 +298,17 @@ async function route(req, res) {
   )
     return res.writeHead(403).end();
   const path = req.url.split("?")[0];
+  const start = performance.now();
+  const endpoint =
+    /^\/[a-z./]+$/.test(path) && path.length < 40 ? path : "unknown";
+  journal.trace("http.begin", { method: req.method, endpoint });
+  res.once("finish", () =>
+    journal.trace("http.end", {
+      endpoint,
+      status: res.statusCode,
+      ms: +(performance.now() - start).toFixed(2),
+    }),
+  );
   try {
     if (Object.hasOwn(files, path)) {
       const file = files[path];
@@ -255,7 +354,22 @@ async function route(req, res) {
     }
     const b = JSON.parse(data);
     let result = {};
+    if (
+      !["/login/poll", "/login/status", "/logging/status", "/qr"].includes(path)
+    )
+      journal.info("http.operation", {
+        endpoint,
+        mode: path === "/connect" ? b.mode : undefined,
+      });
     switch (path) {
+      case "/logging/status":
+        result = journal.status();
+        break;
+      case "/logging/mode":
+        if (typeof b.debug !== "boolean") throw Error("无效日志级别");
+        put("debugLog", b.debug);
+        result = journal.setDebug(b.debug);
+        break;
       case "/save":
         validate(b);
         put("config", b);
@@ -328,8 +442,10 @@ async function route(req, res) {
         const preview = structuredClone(state),
           trace = [];
         validate(b.config);
-        const simulate = engine(preview, (k, v) =>
-          trace.push(k + " " + JSON.stringify(v)),
+        const simulate = engine(
+          preview,
+          (k, v) => trace.push(k + " " + JSON.stringify(v)),
+          journal,
         );
         preview.last = b.e;
         for (const f of b.config.flows)
@@ -342,7 +458,10 @@ async function route(req, res) {
                   (n.data.event === "raw" &&
                     (!n.data.cmd || n.data.cmd === b.e.cmd)))
               )
-                await simulate(f, n, b.e, new AbortController().signal);
+                await journal.scope(
+                  { simulation: true, blueprint: f.name, run: ++callId },
+                  () => simulate(f, n, b.e, new AbortController().signal),
+                );
         result = { preview, trace };
         break;
       }
@@ -370,7 +489,7 @@ async function route(req, res) {
       case "/reset":
         halt();
         state = empty();
-        run = engine(state, output);
+        run = engine(state, output, journal);
         dirty = true;
         break;
       default:
@@ -378,12 +497,15 @@ async function route(req, res) {
     }
     res.end(JSON.stringify(result));
   } catch (err) {
+    journal.fail("http.error", { endpoint, kind: err.name, code: err.code });
     res.writeHead(400).end(JSON.stringify({ error: err.message }));
   }
 }
 server.listen(port, "0.0.0.0", () => {
   const url = "http://127.0.0.1:" + port;
   console.log("Bili DG-LAB   " + url);
+  console.log("日志目录 " + journal.status().dir);
+  journal.info("server.ready", { interfaces: ips.length });
   if (process.platform === "win32" && process.argv.includes("--open"))
     spawn("explorer.exe", [url], { detached: true, stdio: "ignore" }).unref();
 });
@@ -393,6 +515,7 @@ async function quit() {
   child?.kill();
   flush();
   await bili.stop();
+  journal.info("process.stop");
   process.exit();
 }
 process.on("SIGINT", quit);

@@ -80,7 +80,7 @@ export function signed(data, opts) {
   };
 }
 async function api(path, data, o) {
-  const res = await fetch(
+  const res = await (o.request || fetch)(
     "https://live-open.biliapi.com/v2/app/" + path,
     signed(data, o),
   );
@@ -93,7 +93,7 @@ async function web(o) {
   const client = new BilibiliApiClient({
     cookie: o.cookie || "",
     fetch: (url, params) =>
-      fetch(url, {
+      (o.request || fetch)(url, {
         ...params,
         redirect: "error",
         signal: AbortSignal.timeout(10000),
@@ -120,11 +120,12 @@ async function web(o) {
     },
   ];
 }
-export function connector(emit, status) {
+export function connector(emit, status, journal) {
   let active;
   async function close(s) {
     if (!s || s.dead) return;
     s.dead = true;
+    journal?.info("bili.stop", { mode: s.o.mode });
     clearInterval(s.beat);
     clearInterval(s.watch);
     s.ws?.close();
@@ -141,6 +142,8 @@ export function connector(emit, status) {
     await close(s);
   }
   async function start(o, attempt = 0) {
+    o = { ...o, request: journal?.request };
+    journal?.info("bili.connect", { mode: o.mode, attempt });
     if (o.mode === "open") {
       if (!o.id || !o.secret || !o.code || !/^\d{1,19}$/.test(o.app))
         throw Error("请填写完整开放平台参数");
@@ -201,11 +204,13 @@ export function connector(emit, status) {
         if (s.dead) return;
         if (data?.code) return fail("弹幕鉴权失败");
         ok = true;
+        journal?.trace("bili.ws.authenticated", { room: args[0] });
         attempt = 0;
         status("在线 · " + args[0]);
       });
       ws.addEventListener("HEARTBEAT_REPLY", ({ data }) => {
         last = Date.now();
+        journal?.trace("bili.ws.heartbeat", { value: data });
         if (!s.dead) emit({ type: "popularity", value: data });
       });
       ws.addEventListener("MESSAGE", ({ data }) => {
@@ -214,9 +219,13 @@ export function connector(emit, status) {
           if (data.cmd === "LIVE_OPEN_PLATFORM_GAME_END") stop();
         }
       });
-      ws.addEventListener("close", () => fail("弹幕断开"));
+      ws.addEventListener("close", (ev) => {
+        journal?.info("bili.ws.close", { code: ev.code });
+        fail("弹幕断开");
+      });
       ws.addEventListener("error", () => fail("连接失败"));
     } catch (err) {
+      journal?.fail("bili.error", { kind: err.name, code: err.code });
       await fail(
         o.mode === "open"
           ? "开放平台连接失败 " + String(err.code || err.message).slice(0, 100)

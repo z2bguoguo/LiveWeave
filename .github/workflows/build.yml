@@ -40,12 +40,13 @@ jobs:
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /r:System.Windows.Forms.dll /out:release\Hotkeys.exe Hotkeys.cs
           if ($LASTEXITCODE) { throw 'Hotkey compilation failed' }
           Copy-Item (Get-Command node.exe).Source release/node.exe
-          Copy-Item server.js,login.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,Hotkeys.cs release
+          Copy-Item server.js,journal.js,login.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,Hotkeys.cs release
           Copy-Item public release -Recurse
           Set-Location release
           npm ci --omit=dev --ignore-scripts
           if ($LASTEXITCODE) { throw 'Production dependency installation failed' }
           $env:DATA_DIR = "$env:RUNNER_TEMP\studio-test"
+          $env:LOG_DIR = "$env:RUNNER_TEMP\studio-logs"
           $p = Start-Process .\node.exe -ArgumentList 'server.js' -PassThru
           try {
             Start-Sleep 4
@@ -53,6 +54,7 @@ jobs:
             if (!$c.config.flows.Count) { throw 'Missing config' }
             if ($c.keys -notcontains "Ctrl+Alt+F9") { throw "Global emergency hotkey failed to register" }
             Invoke-WebRequest http://127.0.0.1:17861/overlay
+            if (!(Get-ChildItem $env:LOG_DIR -Filter "*.log")) { throw "No runtime logs written" }
           } finally { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue }
           Set-Location ..
           tar.exe -a -cf BiliDG-Windows-x64.zip -C release .

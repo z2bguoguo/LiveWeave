@@ -1051,6 +1051,65 @@ function Connect({ info, live }) {
     </main>
   );
 }
+function Logging() {
+  const [settings, update] = use(null);
+  effect(() => {
+    let mounted = true;
+    const refresh = () =>
+      api("logging/status")
+        .then((s) => {
+          if (mounted) update(s);
+        })
+        .catch(() => {});
+    refresh();
+    const t = setInterval(refresh, 5000);
+    return () => {
+      mounted = false;
+      clearInterval(t);
+    };
+  }, []);
+  if (!settings) return null;
+  return (
+    <section className="passport">
+      <label className="logSwitch">
+        <input
+          type="checkbox"
+          checked={settings.debug}
+          onChange={async (e) => {
+            const next = await api("logging/mode", { debug: e.target.checked });
+            update(next);
+            toast(next.debug ? "已开启调试日志" : "已恢复操作日志");
+          }}
+        />
+        调试模式
+      </label>
+      <p>
+        {settings.debug
+          ? "记录接口、节点执行、收发帧摘要和心跳。排查完成后建议关闭。"
+          : "当前记录操作、连接变化与错误。"}
+      </p>
+      <p>
+        {settings.dir}
+        <br />
+        {settings.file}
+      </p>
+      <button
+        onClick={() =>
+          navigator.clipboard
+            .writeText(settings.dir)
+            .then(() => toast("已复制日志目录"))
+        }
+      >
+        复制日志目录
+      </button>
+      {(settings.error || settings.dropped > 0) && (
+        <p style={{ color: "#ff9999" }}>
+          写入异常 {settings.error} · 丢失 {settings.dropped} 条
+        </p>
+      )}
+    </section>
+  );
+}
 function Monitor({ c, live }) {
   const [vars, input] = use(json(live.state.v)),
     [value, change] = use(1);
@@ -1121,6 +1180,7 @@ function Monitor({ c, live }) {
         </article>
         <article>
           <h2>运行日志</h2>
+          <Logging />
           {live.logs.map((l, i) => (
             <p key={i}>{l}</p>
           ))}

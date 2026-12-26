@@ -163,7 +163,7 @@ export const empty = () => ({
   last: {},
   device: {},
 });
-export function engine(state, output) {
+export function engine(state, output, journal) {
   const gates = new Map();
   return async function run(f, start, e, signal) {
     const c = { e, ...state, local: {}, now: Date.now() },
@@ -172,6 +172,21 @@ export function engine(state, output) {
       cache = new Map(),
       stack = new Set();
     function input(n, k) {
+      const value = resolveInput(n, k);
+      journal?.trace("node.input", {
+        id: n.id,
+        kind: n.type,
+        port: k,
+        value:
+          typeof value === "string"
+            ? { length: value.length }
+            : typeof value === "object"
+              ? typeof value
+              : value,
+      });
+      return value;
+    }
+    function resolveInput(n, k) {
       const l = f.edges.find((l) => l.target === n.id && l.targetHandle === k);
       if (!l)
         return k === "template" ? render(n.data[k], c) : expr(n.data[k], c);
@@ -209,6 +224,11 @@ export function engine(state, output) {
         default:
           throw Error("无效数据源");
       }
+      journal?.trace("node.calculate", {
+        id: src.id,
+        kind: src.type,
+        operator: d.op || d.func,
+      });
       cache.set(src.id, x);
       stack.delete(src.id);
       return x;
@@ -233,6 +253,10 @@ export function engine(state, output) {
           Object.keys(state.lists).length >= 100)
       )
         throw Error("名称无效");
+      const started = performance.now();
+      journal?.trace("node.begin", { node: n.id, kind: n.type });
+      if (spec[n.type][1] === 2)
+        journal?.info("node.action", { id: n.id, kind: n.type });
       let port = "next";
       const branch = (b) => (port = b ? "yes" : "no");
       switch (n.type) {
@@ -315,6 +339,13 @@ export function engine(state, output) {
       const edge = f.edges.find(
         (l) => l.source === n.id && l.sourceHandle === port,
       );
+      journal?.trace("node.end", {
+        node: n.id,
+        kind: n.type,
+        port,
+        next: edge?.target,
+        ms: +(performance.now() - started).toFixed(3),
+      });
       current = nodes.get(edge?.target);
     }
   };
