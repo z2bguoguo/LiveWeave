@@ -963,10 +963,17 @@ function Designer({ c, set, state }) {
   );
 }
 let disconnectBLE;
-function ScanLogin({ room, ready, setReady }) {
+function BrowserLogin({ room, ready, setReady }) {
   const [ticket, setTicket] = use(null),
     [message, setMessage] = use(""),
     [busy, setBusy] = use(false);
+  const mounted = ref(true);
+  effect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const roomRef = ref(room);
   roomRef.current = room;
   effect(() => {
@@ -982,19 +989,19 @@ function ScanLogin({ room, ready, setReady }) {
           setTicket(null);
           setMessage("登录成功");
           const room = roomRef.current.trim();
-          if (room) await api("connect", { mode: "web", auth: "scan", room });
+          if (room)
+            await api("connect", { mode: "web", auth: "browser", room });
           return;
         }
-        if (phase === "expired") {
+        if (phase !== "waiting") {
           setTicket(null);
-          setMessage("二维码已过期，请重新获取");
+          setMessage(
+            phase === "closed"
+              ? "登录窗口已关闭，尚未完成登录。"
+              : "本次登录已过期，请重新打开登录页。",
+          );
           return;
         }
-        setMessage(
-          phase === "confirm"
-            ? "已扫码，请在手机上确认登录"
-            : "请使用哔哩哔哩 App 扫码",
-        );
         timer = setTimeout(poll, 2200);
       } catch (err) {
         if (!disposed) {
@@ -1013,10 +1020,15 @@ function ScanLogin({ room, ready, setReady }) {
   async function begin() {
     setBusy(true);
     setTicket(null);
-    setMessage("正在获取二维码…");
+    setMessage("正在打开 B 站官方登录页…");
     try {
-      setTicket(await api("login/begin"));
-      setMessage("请使用哔哩哔哩 App 扫码");
+      const session = await api("login/begin");
+      if (!mounted.current) {
+        await api("login/cancel", { id: session.id });
+        return;
+      }
+      setTicket(session);
+      setMessage("请在新窗口完成登录和人机验证。登录成功后窗口会自动关闭。");
     } catch (err) {
       setMessage(err.message);
     } finally {
@@ -1040,27 +1052,26 @@ function ScanLogin({ room, ready, setReady }) {
         </>
       ) : (
         <>
-          {ticket && <img width="220" alt="B 站登录二维码" src={ticket.qr} />}
           <p>
             {message ||
-              "无需复制 Cookie。填入房间号后扫码，确认登录即可自动连接。"}
+              "使用独立的 Edge 或 Chrome 窗口登录。工作台会自动使用本次登录的 Cookie 连接直播间，仅保存在当前进程内。"}
           </p>
           <div className="line">
-            <button disabled={busy} onClick={begin}>
-              {ticket ? "刷新二维码" : "B 站扫码登录"}
+            <button disabled={busy || !!ticket} onClick={begin}>
+              {ticket ? "等待网页登录" : "打开 B 站官方登录页"}
             </button>
             {ticket && (
               <button
                 onClick={() => {
                   setTicket(null);
-                  setMessage("已取消扫码");
+                  setMessage("已取消登录");
                 }}
               >
                 取消
               </button>
             )}
           </div>
-          <p>请勿在直播中展示登录二维码。退出程序后登录状态会清除。</p>
+          <p>请勿在直播中展示登录窗口。登录期间请保留当前页面。</p>
         </>
       )}
     </div>
@@ -1073,7 +1084,7 @@ function Connect({ info, live }) {
   }, []);
   const [o, form] = use({
     mode: "web",
-    auth: "scan",
+    auth: "browser",
     room: "",
     cookie: "",
     app: "",
@@ -1099,12 +1110,12 @@ function Connect({ info, live }) {
             <>
               {f("room", "直播间号")}
               {field(o, form, "auth", "登录方式", {
-                scan: "B 站扫码登录",
+                browser: "B 站官方网页登录",
                 guest: "游客 · 自动获取访客 Cookie",
                 manual: "手动填写 Cookie",
               })}
-              {o.auth === "scan" && (
-                <ScanLogin room={o.room} ready={ready} setReady={setReady} />
+              {o.auth === "browser" && (
+                <BrowserLogin room={o.room} ready={ready} setReady={setReady} />
               )}
               {o.auth === "manual" && f("cookie", "本人 Cookie", "password")}
               {o.auth === "guest" && (
@@ -1124,7 +1135,7 @@ function Connect({ info, live }) {
               className="purple"
               disabled={
                 o.mode === "web" &&
-                ((o.auth === "scan" && !ready) ||
+                ((o.auth === "browser" && !ready) ||
                   (o.auth === "manual" && !o.cookie.trim()))
               }
               onClick={() =>

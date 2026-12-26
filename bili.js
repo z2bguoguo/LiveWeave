@@ -273,7 +273,7 @@ export function connector(emit, status, journal) {
       await fail(
         o.mode === "open"
           ? "开放平台连接失败 " + String(err.code || err.message).slice(0, 100)
-          : "网页连接失败，请检查房间号、网络或重新扫码",
+          : "网页连接失败，请检查房间号、网络或重新登录",
       );
     }
   }

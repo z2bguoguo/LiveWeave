@@ -1,114 +1,129 @@
 import { randomUUID } from "node:crypto";
-import QRCode from "qrcode";
 
-const passport = "https://passport.bilibili.com/x/passport-login/web/qrcode/";
-const allowed = new Set([
-  "SESSDATA",
-  "DedeUserID",
-  "DedeUserID__ckMd5",
-  "bili_jct",
-  "buvid3",
-  "buvid4",
-  "sid",
-]);
-function capture(jar, headers) {
-  for (const line of headers.getSetCookie()) {
-    const pair = line.split(";", 1)[0],
-      pos = pair.indexOf("=");
-    const key = pair.slice(0, pos).trim(),
-      value = pair.slice(pos + 1);
-    if (pos > 0 && allowed.has(key) && /^[!-~]+$/.test(value))
-      jar.set(key, value);
+const loginUrl =
+  "https://passport.bilibili.com/login?gourl=https%3A%2F%2Fwww.bilibili.com%2F";
+const liveUrl = "https://api.live.bilibili.com/";
+const allowed = new Set(["SESSDATA", "DedeUserID", "buvid3", "buvid4"]);
+
+async function launch() {
+  const { chromium } = await import("playwright-core");
+  for (const channel of ["msedge", "chrome"]) {
+    try {
+      return await chromium.launch({
+        channel,
+        headless: false,
+        chromiumSandbox: true,
+        timeout: 15000,
+        handleSIGINT: false,
+        handleSIGTERM: false,
+      });
+    } catch {}
   }
+  throw Error("无法启动 Edge 或 Chrome，请安装或更新浏览器后重试");
 }
-function serialize(jar) {
-  return Array.from(jar, ([k, v]) => k + "=" + v).join("; ");
-}
-async function request(fetcher, path, jar) {
-  try {
-    const headers = {
-      "User-Agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-      Referer: "https://www.bilibili.com/",
-    };
-    if (jar.size) headers.Cookie = serialize(jar);
-    const res = await fetcher(passport + path, {
-      headers,
-      redirect: "error",
-      signal: AbortSignal.timeout(10000),
-    });
-    const body = await res.json();
-    if (!res.ok || body.code !== 0 || !body.data) throw Error();
-    capture(jar, res.headers);
-    return body.data;
-  } catch {
-    throw Error("无法访问 B 站登录服务，请检查网络或稍后重试");
+
+// Only cookies applicable to live requests from this new, non-persistent context.
+function sessionHeader(items) {
+  const jar = new Map();
+  for (const { name, value, domain } of items) {
+    if (
+      !allowed.has(name) ||
+      ![
+        ".bilibili.com",
+        "bilibili.com",
+        "api.live.bilibili.com",
+        ".live.bilibili.com",
+      ].includes(domain) ||
+      !/^[!-~]+$/.test(value) ||
+      value.includes(";")
+    )
+      continue;
+    jar.set(name, value);
   }
+  if (!jar.has("SESSDATA") || !/^\d+$/.test(jar.get("DedeUserID") || ""))
+    return "";
+  return Array.from(jar, ([name, value]) => name + "=" + value).join("; ");
 }
-export function loginSession(fetcher = fetch) {
-  let pending,
+export function loginSession(open = launch, journal) {
+  let current,
     cookie = "";
-  function status() {
-    return { loggedIn: !!cookie };
-  }
-  function cancel(id) {
-    if (!id || pending?.id === id) pending = null;
+  async function finish(p, phase) {
+    if (!p || p.phase !== "waiting") return;
+    p.phase = phase;
+    clearTimeout(p.timer);
+    journal?.info("bili.login." + phase);
+    await p.browser?.close().catch(() => {});
+    p.context = null;
+    p.browser = null;
   }
   async function begin() {
-    const p = (pending = { id: randomUUID(), jar: new Map() });
-    const data = await request(fetcher, "generate", p.jar);
-    if (
-      !/^https:\/\/passport\.bilibili\.com\//.test(data.url) ||
-      !data.qrcode_key
-    )
-      throw Error("B 站未返回有效登录二维码");
-    const qr = await QRCode.toDataURL(data.url, { width: 248, margin: 3 });
-    if (p !== pending) throw Error("登录请求已取消");
-    p.key = data.qrcode_key;
-    p.expires = Date.now() + 180000;
-    return { id: p.id, qr };
+    if (cookie) throw Error("请先退出当前本地登录");
+    if (current?.phase === "waiting")
+      throw Error("已有登录窗口，请先完成登录或取消");
+    const p = (current = { id: randomUUID(), phase: "waiting" });
+    p.timer = setTimeout(() => finish(p, "expired"), 600000);
+    p.timer.unref();
+    let opened = false;
+    try {
+      const browser = await open();
+      if (p.phase !== "waiting") {
+        await browser.close();
+        throw Error();
+      }
+      p.browser = browser;
+      opened = true;
+      const context = (p.context = await browser.newContext({
+        acceptDownloads: false,
+        viewport: null,
+      }));
+      const page = await context.newPage();
+      browser.once("disconnected", () => finish(p, "closed"));
+      page.once("close", () => finish(p, "closed"));
+      await page.goto(loginUrl, { waitUntil: "commit", timeout: 30000 });
+      if (p.phase !== "waiting") throw Error();
+      journal?.info("bili.login.open");
+      return { id: p.id };
+    } catch {
+      await finish(p, "failed");
+      throw Error(
+        opened
+          ? "无法打开 B 站官方登录页，请检查网络或重新打开窗口"
+          : "无法启动独立登录窗口，请确认本机已安装 Edge 或 Chrome",
+      );
+    }
   }
   async function poll(id) {
-    const p = pending;
-    if (!p?.key || p.id !== id || Date.now() > p.expires)
-      return { phase: "expired" };
-    if (p.busy) return { phase: "waiting" };
-    p.busy = true;
-    try {
-      const d = await request(
-        fetcher,
-        "poll?qrcode_key=" + encodeURIComponent(p.key),
-        p.jar,
-      );
-      if (p !== pending) return { phase: "expired" };
-      if (d.code === 86101) return { phase: "waiting" };
-      if (d.code === 86090) return { phase: "confirm" };
-      pending = null;
-      if (d.code === 86038 || Date.now() > p.expires)
-        return { phase: "expired" };
-      if (
-        d.code !== 0 ||
-        !p.jar.has("SESSDATA") ||
-        !/^\d+$/.test(p.jar.get("DedeUserID"))
-      )
-        throw Error("登录未完成，请重新扫码");
-      cookie = serialize(p.jar);
-      return { phase: "success" };
-    } finally {
-      p.busy = false;
+    const p = current;
+    if (!p || p.id !== id) return { phase: "expired" };
+    if (p.phase === "waiting" && !p.checking) {
+      p.checking = true;
+      try {
+        const value = sessionHeader(await p.context.cookies(liveUrl));
+        if (value && p === current && p.phase === "waiting") {
+          cookie = value;
+          await finish(p, "success");
+        }
+      } catch {
+        await finish(p, "closed");
+      } finally {
+        p.checking = false;
+      }
     }
+    return { phase: p === current ? p.phase : "expired" };
   }
   return {
     begin,
     poll,
-    status,
-    cancel,
-    clear() {
-      pending = null;
+    status: () => ({ loggedIn: !!cookie }),
+    async cancel(id) {
+      if (current?.id === id) await finish(current, "closed");
+    },
+    async clear() {
       cookie = "";
+      const p = current;
+      current = null;
+      await finish(p, "closed");
     },
-    credentials() {
-      return cookie;
-    },
+    credentials: () => cookie,
   };
 }

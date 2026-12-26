@@ -57,7 +57,7 @@ function uploadImage(b) {
   );
   return { id, images: images() };
 }
-const login = loginSession(journal.request);
+const login = loginSession(undefined,journal);
 let callId = 0;
 journal.info("process.start", {
   node: process.version,
@@ -517,15 +517,15 @@ async function route(req, res) {
         result = await login.poll(b.id);
         break;
       case "/login/cancel":
-        login.cancel(b.id);
+        await login.cancel(b.id);
         break;
       case "/login/logout":
-        login.clear();
+        await login.clear();
         await bili.stop();
         break;
       case "/connect":
-        if (b.mode === "web" && b.auth === "scan") {
-          if (!login.status().loggedIn) throw Error("请先完成 B 站扫码登录");
+        if (b.mode === "web" && b.auth === "browser") {
+          if (!login.status().loggedIn) throw Error("请先完成 B 站网页登录");
           b.cookie = login.credentials();
         }
         if (b.mode === "web" && b.auth === "guest") b.cookie = "";
@@ -668,6 +668,7 @@ async function quit() {
   timers.clear();
   child?.kill();
   flush();
+  await login.clear();
   await bili.stop();
   journal.info("process.stop");
   process.exit();

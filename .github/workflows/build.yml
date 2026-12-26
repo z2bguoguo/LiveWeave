@@ -59,6 +59,8 @@ jobs:
           Set-Location release
           npm ci --omit=dev --ignore-scripts
           if ($LASTEXITCODE) { throw '运行依赖安装失败' }
+          .\node.exe --input-type=module -e "import {chromium} from 'playwright-core'; const b=await chromium.launch({channel:'msedge',headless:true}); try {const ctx=await b.newContext(); await ctx.newPage(); await ctx.close()} finally {await b.close()}"
+          if ($LASTEXITCODE) { throw '独立网页登录窗口初始化失败' }
           $env:DATA_DIR = "$env:RUNNER_TEMP\studio-test"
           $env:LOG_DIR = "$env:RUNNER_TEMP\studio-logs"
           $p = Start-Process .\node.exe -ArgumentList 'server.js' -PassThru
