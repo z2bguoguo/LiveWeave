@@ -1,3 +1,5 @@
+import { VariableInput, NodeMenu, Inventory } from "./picker.jsx";
+import { inventory, targets } from "./variables.js";
 import React, {
   useState as use,
   useEffect as effect,
@@ -219,7 +221,14 @@ function Block({ id, type, data: d }) {
         return (
           <section key={k}>
             {sockets.includes(k) && type !== "event" && port(k, false)}
-            {titles[k]}
+            {k === "name" && targets[type]
+              ? {
+                  v: "变量名",
+                  lists: "列表名",
+                  widget: "组件名",
+                  local: "局部名",
+                }[targets[type]]
+              : titles[k]}
             {k === "key" ? (
               <input
                 className="nodrag"
@@ -234,6 +243,20 @@ function Block({ id, type, data: d }) {
               />
             ) : linked ? (
               <em>已连接</em>
+            ) : !options[k] && (type !== "event" || k === "ms") ? (
+              <VariableInput
+                label={titles[k]}
+                value={d[k]}
+                on={(v) => edit(id, { [k]: v })}
+                mode={
+                  k === "name" && targets[type]
+                    ? "name"
+                    : k === "template" || k === "name"
+                      ? "template"
+                      : "expression"
+                }
+                target={k === "name" ? targets[type] : null}
+              />
             ) : (
               <Input
                 className="nodrag nowheel"
@@ -263,6 +286,7 @@ function Block({ id, type, data: d }) {
 }
 const nodeTypes = Object.fromEntries(Object.keys(spec).map((k) => [k, Block]));
 function Blueprint({ c, set, idx, setIdx, waves, onTest }) {
+  const [point, menu] = use(null);
   const [search, filter] = use(""),
     rf = ref(null),
     flow = c.flows[idx];
@@ -281,7 +305,7 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest }) {
         n.id === id ? { ...n, data: { ...n.data, ...d } } : n,
       ),
     }));
-  function insert(type, e) {
+  function insert(type, e, event = "chat") {
     const pos = rf.current.screenToFlowPosition(
       e
         ? { x: e.clientX, y: e.clientY }
@@ -291,7 +315,10 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest }) {
       id: uid(),
       position: { x: pos.x - 90, y: pos.y - 40 },
       type,
-      data: type === "event" ? { event: "chat" } : { ...spec[type][2] },
+      data:
+        type === "event"
+          ? { event, ms: "5000", key: "Ctrl+Alt+K", cmd: "" }
+          : { ...spec[type][2] },
     };
     update({ nodes: [...flow.nodes, n] });
   }
@@ -412,6 +439,13 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest }) {
               key={idx}
               nodes={flow.nodes}
               nodeTypes={nodeTypes}
+              connectionRadius={40}
+              connectOnClick
+              connectionDragThreshold={1}
+              onPaneContextMenu={(e) => {
+                e.preventDefault();
+                menu({ clientX: e.clientX, clientY: e.clientY });
+              }}
               edges={flow.edges.map((l) => {
                 const exec = flowPorts.includes(l.sourceHandle),
                   color =
@@ -424,6 +458,7 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest }) {
                           : dataColor;
                 return {
                   ...l,
+                  interactionWidth: 30,
                   style: { stroke: color, strokeWidth: exec ? 2.6 : 2 },
                   markerEnd: exec
                     ? { type: MarkerType.ArrowClosed, color }
@@ -462,6 +497,16 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest }) {
               <Controls showInteractive={false} />
             </ReactFlow>
           </ctx.Provider>
+          {point && (
+            <NodeMenu
+              point={point}
+              close={() => menu(null)}
+              add={({ type, event }) => {
+                insert(type, point, event);
+                menu(null);
+              }}
+            />
+          )}
         </div>
         <footer>
           <span>▷ 执行线</span>
@@ -470,7 +515,7 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest }) {
             {flow.nodes.length} 个节点 · {flow.edges.length} 条连线
           </span>
           <span className="grow" />
-          滚轮缩放 · 拖动空白处平移
+          右键添加节点 · 滚轮缩放 · 拖动空白处平移
         </footer>
       </div>
     </main>
@@ -700,14 +745,32 @@ function Designer({ c, set, state }) {
           <>
             <h3>{w.kind}属性</h3>
             {f("id", "组件名称")}
-            {w.kind === "列表" && f("list", "列表变量")}
-            <label>
+            {w.kind === "列表" && (
+              <div className="chipField">
+                列表变量
+                <VariableInput
+                  key={"list" + i}
+                  mode="reference"
+                  target="lists"
+                  label="列表变量"
+                  value={w.list}
+                  on={(list) => change({ ...w, list })}
+                />
+              </div>
+            )}
+            <div className="chipField">
               内容或行模板
-              <textarea
+              <VariableInput
+                key={"content" + i}
+                mode="template"
+                label="内容或行模板"
+                rows={w.kind === "列表"}
+                display
+                multiline
                 value={w.text}
-                onChange={(e) => change({ ...w, text: e.target.value })}
+                on={(text) => change({ ...w, text })}
               />
-            </label>
+            </div>
             <div className="pair">
               {Object.entries({
                 x: "X",
@@ -1232,15 +1295,11 @@ function Test({ c, close, preview }) {
         </>
       )}
       <hr />
-      <h3>表达式与模板</h3>
+      <h3>插入变量</h3>
       <p>
-        数据输入支持数字、带引号的字符串、三元条件和函数。连线优先于手填值。
+        点击输入框，从菜单选取变量。文本中可以连续插入多个变量，表达式中可以在变量后输入运算符和数字。连线优先于手填值。
       </p>
-      <pre>
-        {
-          'e.user  e.raw.data  e.count\nv.total  local.temp  lists.queue\nclamp(e.count * 2, 0, 5)\ncontains(e.text, "排队") && e.count > 0\n{{index}}  {{row.text}}  {{row.user}}'
-        }
-      </pre>
+      <p>每个变量块占一个光标位置。用方向键移动，退格或 Delete 整块删除。</p>
     </div>
   );
 }
@@ -1287,6 +1346,7 @@ function App({ info }) {
         }
         if (
           key &&
+          !e.target.isContentEditable &&
           !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) &&
           !live.keys.includes(key) &&
           info.config.flows.some(
@@ -1376,17 +1436,19 @@ function App({ info }) {
           急停
         </button>
       </header>
-      {tab === 0 && (
-        <Blueprint
-          c={c}
-          set={set}
-          idx={idx}
-          setIdx={index}
-          waves={info.waves}
-          onTest={() => testing(true)}
-        />
-      )}
-      {tab === 1 && <Designer c={c} set={set} state={demo || live.state} />}
+      <Inventory.Provider value={inventory(c, demo || live.state)}>
+        {tab === 0 && (
+          <Blueprint
+            c={c}
+            set={set}
+            idx={idx}
+            setIdx={index}
+            waves={info.waves}
+            onTest={() => testing(true)}
+          />
+        )}
+        {tab === 1 && <Designer c={c} set={set} state={demo || live.state} />}
+      </Inventory.Provider>
       {tab === 2 && <Connect info={info} live={live} />}
       {tab === 3 && <Monitor c={c} live={live} />}
       {test && (

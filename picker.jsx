@@ -1,0 +1,464 @@
+import React, {
+  useState,
+  useRef,
+  useLayoutEffect,
+  useEffect,
+  createContext,
+  useContext,
+} from "react";
+import { createPortal } from "react-dom";
+import { Schema, Fragment, Slice } from "prosemirror-model";
+import { EditorState, TextSelection } from "prosemirror-state";
+import { EditorView } from "prosemirror-view";
+import { history, undo, redo, closeHistory } from "prosemirror-history";
+import { keymap } from "prosemirror-keymap";
+import { baseKeymap } from "prosemirror-commands";
+import "prosemirror-view/style/prosemirror.css";
+import { choices, parts } from "./variables.js";
+import { spec, events } from "./public/schema.js";
+export const Inventory = createContext(null);
+const schema = new Schema({
+  nodes: {
+    doc: { content: "inline*" },
+    text: { group: "inline" },
+    token: {
+      inline: true,
+      group: "inline",
+      atom: true,
+      selectable: false,
+      attrs: { raw: {}, label: {}, kind: {} },
+      toDOM: ({ attrs: a }) => [
+        "span",
+        { class: "varChip " + a.kind, contenteditable: "false" },
+        a.label,
+      ],
+    },
+  },
+});
+const content = (value, mode) =>
+  parts(value, mode).map((p) =>
+    typeof p === "string" ? schema.text(p) : schema.node("token", p),
+  );
+function serialize(node) {
+  let s = "";
+  node.forEach((n) => (s += n.isText ? n.text : n.attrs.raw));
+  return s;
+}
+function erase(dir) {
+  return (state, dispatch) => {
+    const { empty, $from, from } = state.selection;
+    if (
+      !empty ||
+      (dir < 0 ? $from.nodeBefore : $from.nodeAfter)?.type !==
+        schema.nodes.token
+    )
+      return false;
+    dispatch?.(
+      state.tr.delete(Math.min(from, from + dir), Math.max(from, from + dir)),
+    );
+    return true;
+  };
+}
+function jump(end, extend = false) {
+  return (state, dispatch) => {
+    const at = end ? state.doc.content.size : 0;
+    dispatch?.(
+      state.tr.setSelection(
+        TextSelection.create(
+          state.doc,
+          extend ? state.selection.anchor : at,
+          at,
+        ),
+      ),
+    );
+    return true;
+  };
+}
+function extend(dir) {
+  return (state, dispatch) => {
+    const { anchor, $head, head } = state.selection;
+    if (
+      (dir < 0 ? $head.nodeBefore : $head.nodeAfter)?.type !==
+      schema.nodes.token
+    )
+      return false;
+    dispatch?.(
+      state.tr.setSelection(
+        TextSelection.create(state.doc, anchor, head + dir),
+      ),
+    );
+    return true;
+  };
+}
+function move(dir) {
+  return (state, dispatch) => {
+    const { empty, $from, from } = state.selection;
+    if (
+      !empty ||
+      (dir < 0 ? $from.nodeBefore : $from.nodeAfter)?.type !==
+        schema.nodes.token
+    )
+      return false;
+    dispatch?.(
+      state.tr.setSelection(TextSelection.create(state.doc, from + dir)),
+    );
+    return true;
+  };
+}
+function Floating({ anchor, point, close, children, kind }) {
+  const el = useRef();
+  useLayoutEffect(() => {
+    const node = el.current;
+    function locate() {
+      const r = anchor?.current?.getBoundingClientRect() || {
+        left: point?.clientX || 0,
+        bottom: point?.clientY || 0,
+        top: point?.clientY || 0,
+      };
+      const h = node.offsetHeight,
+        w = node.offsetWidth;
+      node.style.left =
+        Math.max(8, Math.min(innerWidth - w - 8, r.left)) + "px";
+      node.style.top =
+        Math.max(
+          8,
+          Math.min(
+            innerHeight - h - 8,
+            r.bottom + h + 10 > innerHeight && r.top > h
+              ? r.top - h - 5
+              : r.bottom + 5,
+          ),
+        ) + "px";
+    }
+    locate();
+    const ro = new ResizeObserver(locate);
+    ro.observe(node);
+    window.addEventListener("resize", locate);
+    window.addEventListener("scroll", locate, true);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", locate);
+      window.removeEventListener("scroll", locate, true);
+    };
+  }, [anchor, point]);
+  useEffect(() => {
+    function away(e) {
+      if (
+        !el.current?.contains(e.target) &&
+        !anchor?.current?.contains(e.target)
+      )
+        close();
+    }
+    function esc(e) {
+      if (e.key === "Escape") close();
+    }
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", esc, true);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", esc, true);
+    };
+  }, [close, anchor]);
+  return createPortal(
+    <div
+      ref={el}
+      className={"floating nodrag nowheel " + kind}
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+function VariableMenu({ groups, insert, anchor, close, target }) {
+  const [active, change] = useState(0),
+    [q, search] = useState("");
+  const selected = groups[active] || groups[0];
+  const items = q
+    ? groups
+        .flatMap((g) => g.items)
+        .filter((it) => (it.label + " " + (it.name ?? "")).includes(q))
+    : selected?.items || [];
+  return (
+    <Floating kind="variableMenu" anchor={anchor} close={close}>
+      <input
+        placeholder="搜索变量"
+        value={q}
+        onChange={(e) => search(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && items[0])
+            insert(items[0]);
+        }}
+      />
+      <div className="menuBody">
+        <div>
+          {groups.map((g, i) => (
+            <button
+              key={g.name}
+              className={!q && selected === g ? "active" : ""}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                change(i);
+                search("");
+              }}
+            >
+              {g.name}
+            </button>
+          ))}
+        </div>
+        <div key={selected?.name + q}>
+          {items.map((it) => (
+            <button
+              key={it.name ?? it.path}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => insert(it)}
+            >
+              <span>{it.label}</span>
+              {it.name && it.label !== it.name && <small>{it.name}</small>}
+            </button>
+          ))}
+          {!items.length && <p>没有匹配项</p>}
+        </div>
+      </div>
+      <small>
+        {target
+          ? "选择已有名称，或在原输入框键入新名称"
+          : "点击插入 · 退格整块删除"}
+      </small>
+    </Floating>
+  );
+}
+export function VariableInput({
+  value,
+  on,
+  mode = "expression",
+  target,
+  rows,
+  display,
+  label,
+  multiline,
+}) {
+  const all = useContext(Inventory),
+    anchor = useRef(),
+    view = useRef(),
+    latest = useRef(),
+    [open, toggle] = useState(false);
+  latest.current = on;
+  useLayoutEffect(() => {
+    const editor = new EditorView(anchor.current, {
+      state: EditorState.create({
+        schema,
+        doc: schema.node("doc", null, content(value, mode)),
+        plugins: [
+          history(),
+          keymap({
+            ...(multiline
+              ? {}
+              : {
+                  Home: jump(false),
+                  End: jump(true),
+                  "Shift-Home": jump(false, true),
+                  "Shift-End": jump(true, true),
+                }),
+            "Shift-ArrowLeft": extend(-1),
+            "Shift-ArrowRight": extend(1),
+            "Mod-z": undo,
+            "Mod-y": redo,
+            "Shift-Mod-z": redo,
+            Backspace: erase(-1),
+            Delete: erase(1),
+            ArrowLeft: move(-1),
+            ArrowRight: move(1),
+            Enter: (s, d) => {
+              if (multiline) d(s.tr.insertText("\n"));
+              else toggle(false);
+              return true;
+            },
+          }),
+          keymap(baseKeymap),
+        ],
+      }),
+      attributes: { "aria-label": label, role: "textbox", spellcheck: "false" },
+      handlePaste(v, e) {
+        const text = e.clipboardData?.getData("text/plain");
+        if (!text) return true;
+        v.dispatch(
+          v.state.tr.replaceSelection(
+            new Slice(
+              Fragment.from(
+                content(multiline ? text : text.replaceAll("\n", " "), mode),
+              ),
+              0,
+              0,
+            ),
+          ),
+        );
+        return true;
+      },
+      clipboardTextSerializer: (slice) => serialize(slice.content),
+      handleDrop: () => true,
+      dispatchTransaction(tr) {
+        this.updateState(this.state.apply(tr));
+        if (tr.docChanged) latest.current(serialize(this.state.doc));
+      },
+    });
+    view.current = editor;
+    return () => {
+      view.current = null;
+      editor.destroy();
+    };
+  }, [mode, label, multiline]);
+  useLayoutEffect(() => {
+    const v = view.current;
+    if (v && serialize(v.state.doc) !== String(value ?? "")) {
+      const state = EditorState.create({
+        schema,
+        doc: schema.node("doc", null, content(value, mode)),
+        plugins: v.state.plugins,
+      });
+      v.updateState(state);
+    }
+  }, [value, mode]);
+  function openPicker(e) {
+    const v = view.current;
+    if (!v) return;
+    const chip = e.target.closest(".varChip");
+    if (chip) {
+      const pos = v.posAtDOM(
+        chip.parentNode,
+        Array.prototype.indexOf.call(chip.parentNode.childNodes, chip),
+      );
+      if (pos >= 0 && v.state.doc.nodeAt(pos)?.type === schema.nodes.token) {
+        v.dispatch(
+          v.state.tr.setSelection(
+            TextSelection.create(v.state.doc, pos, pos + 1),
+          ),
+        );
+      }
+    }
+    v.focus();
+    toggle(true);
+  }
+  function insert(it) {
+    const v = view.current;
+    if (!v) return;
+    const { doc } = v.state;
+    let tr = closeHistory(v.state.tr);
+    const replaceAll =
+      it.name != null ||
+      (mode === "expression" &&
+        doc.childCount === 1 &&
+        (doc.firstChild.type === schema.nodes.token ||
+          /^(?:true|false|[-+]?\d+(?:\.\d+)?)$/.test(doc.textContent)));
+    if (replaceAll)
+      tr.setSelection(TextSelection.create(doc, 0, doc.content.size));
+    const raw =
+      it.name ?? (mode === "expression" ? it.path : "{{" + it.path + "}}");
+    const atom = schema.node("token", {
+      raw,
+      label: it.label,
+      kind: it.name != null ? "name" : "value",
+    });
+    v.dispatch(tr.replaceSelectionWith(atom).scrollIntoView());
+    v.focus();
+    toggle(false);
+  }
+  return (
+    <div
+      className={
+        "variableInput nodrag nopan nowheel " + (multiline ? "multi" : "")
+      }
+      ref={anchor}
+      onClick={openPicker}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openPicker(e);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") toggle(false);
+        if (!(e.ctrlKey && e.altKey && e.code === "F9")) e.stopPropagation();
+      }}
+    >
+      {open && (
+        <VariableMenu
+          anchor={anchor}
+          groups={choices(all, { target, rows, display, mode })}
+          insert={insert}
+          target={target}
+          close={() => toggle(false)}
+        />
+      )}
+    </div>
+  );
+}
+const byType = (keys) => keys.map((type) => ({ type, label: spec[type][0] }));
+const creation = [
+  [
+    "事件触发器",
+    Object.entries(events).map(([event, label]) => ({
+      type: "event",
+      event,
+      label,
+    })),
+  ],
+  ["条件与流程", byType(["branch", "chance", "gate", "delay", "choose"])],
+  ["数据与运算", byType(["field", "get", "length", "literal", "math", "fn"])],
+  ["变量与列表", byType(["set", "add", "local", "push", "shift"])],
+  ["展示与输出", byType(["show", "label", "log", "dg", "stop"])],
+];
+export function NodeMenu({ point, close, add }) {
+  const [active, change] = useState(0),
+    [query, search] = useState("");
+  const list = query
+    ? creation.flatMap((x) => x[1]).filter((it) => it.label.includes(query))
+    : creation[active][1];
+  return (
+    <Floating kind="nodeMenu" point={point} close={close}>
+      <input
+        autoFocus
+        placeholder="搜索并添加节点"
+        value={query}
+        onChange={(e) => search(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && list[0])
+            add(list[0]);
+        }}
+      />
+      <div className="menuBody">
+        <div>
+          {creation.map(([name], i) => (
+            <button
+              key={name}
+              className={!query && active === i ? "active" : ""}
+              onMouseEnter={() => {
+                if (!query) change(i);
+              }}
+              onClick={() => {
+                change(i);
+                search("");
+              }}
+            >
+              {name}
+              <span>›</span>
+            </button>
+          ))}
+        </div>
+        <div key={active + query}>
+          {list.map((item) => (
+            <button key={item.label} onClick={() => add(item)}>
+              {item.label}
+            </button>
+          ))}
+          {!list.length && <p>没有匹配项</p>}
+        </div>
+      </div>
+    </Floating>
+  );
+}

@@ -332,18 +332,42 @@ label {
   justify-content: flex-end;
 }
 .block .react-flow__handle {
-  background: #78bafa;
-  border: 2px solid #1e2130;
-  width: 13px;
-  height: 13px;
+  width: 30px;
+  height: 29px;
+  border: none;
+  background: transparent;
+  clip-path: none;
+  border-radius: 0;
+  display: grid;
+  place-items: center;
 }
-.block .exec {
+.block .react-flow__handle:before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: #78bafa;
+  border: 2px solid #20232e;
+  border-radius: 50%;
+  pointer-events: none;
+  transition: transform 0.1s;
+}
+.block .react-flow__handle.exec:before {
+  border: none;
   background: white;
-  border-radius: 2px;
+  border-radius: 0;
   clip-path: polygon(0 0, 100% 50%, 0 100%);
   width: 16px;
-  height: 18px;
-  border: 0;
+  height: 17px;
+}
+.block .react-flow__handle:hover:before,
+.block .react-flow__handle.valid:before {
+  background: #44e6bc;
+  transform: scale(1.35);
+}
+.react-flow__edge.selected .react-flow__edge-path,
+.react-flow__edge:hover .react-flow__edge-path {
+  filter: drop-shadow(0 0 3px #bda6ff);
+  stroke-width: 4px !important;
 }
 .preview {
   flex: 1;
@@ -478,4 +502,138 @@ pre {
   width: 16px;
   height: 16px;
   accent-color: #957aff;
+}
+.variableInput {
+  min-width: 0;
+  border: 1px solid #3b4053;
+  background: #12151e;
+  border-radius: 7px;
+  cursor: text;
+  outline: 0;
+  color: #ebeffa;
+  user-select: text;
+  white-space: pre-wrap;
+}
+.block .variableInput {
+  margin-left: auto;
+  width: 134px;
+  font-size: 13px;
+}
+.variableInput:focus-within {
+  border-color: #a58aff;
+  box-shadow: 0 0 0 2px #a58aff20;
+}
+.variableInput .ProseMirror {
+  outline: none;
+  padding: 4px 6px;
+  line-height: 1.72;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 125px;
+  overflow: auto;
+  min-height: 30px;
+}
+.variableInput.multi .ProseMirror {
+  min-height: 100px;
+  max-height: 245px;
+}
+.varChip {
+  background: #203b58;
+  color: #a3d4ff;
+  box-shadow: inset 0 0 0 1px #365675;
+  border-radius: 5px;
+  padding: 1px 6px;
+  margin: 0 1px;
+  display: inline-block;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.6;
+  max-width: 98%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  cursor: text;
+  user-select: all;
+}
+.varChip.name {
+  background: #30304b;
+  color: #c5b4ff;
+  box-shadow: inset 0 0 0 1px #4f4874;
+}
+.chipField {
+  font-size: 13px;
+  color: #a7afc6;
+  margin-bottom: 14px;
+}
+.chipField .variableInput {
+  margin-top: 6px;
+}
+.floating {
+  position: fixed;
+  z-index: 9999;
+  background: #202430;
+  border-radius: 13px;
+  padding: 9px;
+  border: 1px solid #494e64;
+  box-shadow: 0 12px 40px #070914aa;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  font-size: 13px;
+  line-height: 1.45;
+  user-select: none;
+  color: #d3d8ef;
+}
+.floating input {
+  background: #171925;
+  margin-bottom: 7px;
+}
+.floating > small {
+  display: block;
+  font-size: 11px;
+  padding: 7px 5px 1px;
+}
+.menuBody {
+  display: grid;
+  grid-template-columns: 108px 1fr;
+  gap: 6px;
+}
+.menuBody > div {
+  height: min(212px, 50vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.menuBody > div:first-child {
+  border-right: 1px solid #353a4b;
+  padding-right: 5px;
+}
+.menuBody button {
+  padding: 6px 8px;
+  border-radius: 6px;
+  width: 100%;
+  justify-content: space-between;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.menuBody button.active {
+  background: #393453;
+  color: #c9bcff;
+}
+.menuBody > div + div button {
+  color: #bddbff;
+}
+.menuBody > div + div button:hover {
+  background: #304565;
+}
+.nodeMenu {
+  width: 316px;
+}
+.nodeMenu .menuBody {
+  grid-template-columns: 122px 1fr;
+}
+.nodeMenu .menuBody > div {
+  height: min(265px, 55vh);
+}
+.nodeMenu .menuBody > div + div button {
+  color: #e9eaf5;
 }

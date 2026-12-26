@@ -9,7 +9,7 @@ import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import QRCode from "qrcode";
 import { initial } from "./public/schema.js";
-import { engine, validate, empty } from "./engine.js";
+import { engine, validate, empty, expr } from "./engine.js";
 import { connector } from "./bili.js";
 import { device, waves } from "./device.js";
 const port = Number(process.env.PORT || 17861),
@@ -245,11 +245,21 @@ function bindings() {
 }
 bindings();
 setInterval(() => {
-  for (const [n, t] of timers)
-    if (Date.now() - t >= Math.max(500, +n.data.ms || 1000)) {
+  for (const [n, t] of timers) {
+    let ms;
+    try {
+      ms = Number(
+        expr(n.data.ms || "1000", { ...state, e: state.last, now: Date.now() }),
+      );
+      if (!Number.isFinite(ms)) continue;
+    } catch {
+      continue;
+    }
+    if (Date.now() - t >= Math.max(500, ms || 1000)) {
       timers.set(n, Date.now());
       dispatch({ type: "timer" }, "timer", n);
     }
+  }
 }, 200);
 function flush() {
   if (!dirty) return;
