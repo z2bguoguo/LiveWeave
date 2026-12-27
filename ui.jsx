@@ -2143,7 +2143,7 @@ function Version({ initial }) {
           </button>
           <p>
             {version.signed
-              ? "发行版 · 更新需通过公钥签名与整包哈希校验"
+              ? "发行版 · Sigstore 离线验签与整包哈希校验"
               : "当前构建未签名，仅可检查版本"}
           </p>
           <p>{version.message}</p>

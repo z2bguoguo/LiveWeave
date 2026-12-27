@@ -108,10 +108,8 @@ jobs:
           unzip -q BiliDG-Windows-x64.zip -d release
           rm BiliDG-Windows-x64.zip
       - name: 签署整包总哈希并验证工作流身份
-        env:
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: node sign-release.js
-      - name: 重新打包并离线验签
+      - name: 重新打包并检查最终压缩包
         run: |
           (cd release && zip -qr ../BiliDG-Windows-x64.zip .)
           cp release/release.sig .
@@ -120,6 +118,32 @@ jobs:
           import { checkDirectory, trustFor } from './integrity.js'
           await unpack('BiliDG-Windows-x64.zip','checked')
           checkDirectory('checked',trustFor('release'),Number(process.env.GITHUB_RUN_NUMBER))
+          JS
+      - name: 在隔离网络和空缓存下验证发行包
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd checked
+          runtime="$(command -v node)"
+          home="$(mktemp -d)"
+          offline() {
+            sudo unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- env -i HOME="$home" PATH=/usr/bin:/bin "$runtime" "$@"
+          }
+          offline update.js --verify
+          offline --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import { readFileSync, appendFileSync } from 'node:fs'
+          import { trustFor, verifySignature, checkDirectory } from './integrity.js'
+          import { latest, mirrors } from './delivery.js'
+          const record=JSON.parse(readFileSync('release.sig','utf8')), trust=trustFor('.')
+          assert.throws(()=>verifySignature({...record,number:record.number+1},trust))
+          const forged={...record,digest:'0'.repeat(64)}
+          assert.throws(()=>verifySignature(forged,trust))
+          const result=await latest(async url=>Response.json(url.startsWith('https://github.com/')?record:forged),mirrors(['https://mirror.example']),trust)
+          assert.equal(result.prefix,'')
+          appendFileSync('server.js',' ')
+          assert.throws(()=>checkDirectory('.',trust,record.number),/总哈希/)
+          console.log('断网验签、篡改拒绝和模拟镜像回退均通过')
           JS
       - name: 创建 GitHub 正式版
         env:

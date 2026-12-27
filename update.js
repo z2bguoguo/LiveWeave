@@ -137,7 +137,7 @@ export function updater(
         const validateStage = (path) => {
           if (!complete(path)) throw Error("便携包文件不完整");
           const record = checkDirectory(path, trust, asset.number);
-          if (record.digest !== asset.digest || record.key !== asset.key)
+          if (record.digest !== asset.digest)
             throw Error("更新包与签名信息不一致");
         };
         let valid = false;
@@ -252,6 +252,19 @@ export function selectBuild(root) {
     console.error("新版校验失败，保留原版", e.message);
     return root;
   }
+}
+if (
+  process.argv[2] === "--verify" &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  const dir = process.cwd();
+  const record = checkDirectory(dir, trustFor(dir), build(dir), true);
+  console.log(
+    "Sigstore 离线验签通过，第 " +
+      record.number +
+      " 版，SHA-256 " +
+      record.digest,
+  );
 }
 if (
   process.argv[2] === "--launch" &&

@@ -1,5 +1,5 @@
 // The only content digest is a framed stream of all files, in UTF-8 byte order.
-import { createHash, createPublicKey, verify } from "node:crypto";
+import { createHash } from "node:crypto";
 import {
   readdirSync,
   readFileSync,
@@ -12,7 +12,6 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 export const signatureFile = "release.sig";
-export const keyFile = "update-public.pem";
 const read = (dir, name) => readFileSync(join(dir, name), "utf8");
 const metadata = (dir) =>
   JSON.parse(read(dir, "build.json").replace(/^\uFEFF/, ""));
@@ -70,85 +69,54 @@ export function aggregate(dir, installed = false) {
   }
   return hash.digest("hex");
 }
-export function message({ number, digest, key, pinned }) {
+export function message({ number, digest }) {
   if (
     !Number.isSafeInteger(number) ||
     number < 1 ||
-    typeof pinned !== "boolean" ||
     typeof digest !== "string" ||
-    !/^[a-f0-9]{64}$/.test(digest) ||
-    typeof key !== "string" ||
-    !/^MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=$/.test(key)
+    !/^[a-f0-9]{64}$/.test(digest)
   )
     throw Error("签名信息格式错误");
   return Buffer.from(
-    JSON.stringify([
-      "z2bguoguo/bilidglab:win-x64:v1",
-      number,
-      digest,
-      key,
-      pinned,
-    ]),
+    JSON.stringify(["z2bguoguo/bilidglab:win-x64:sigstore-v1", number, digest]),
   );
 }
-export const publicId = (key) =>
-  key.export({ type: "spki", format: "der" }).toString("base64");
+// Verification is synchronous and uses only local material. Never initialize
+// a TUF client, identity provider or transparency-log client on this path.
 export function verifySignature(record, trust) {
   const payload = message(record);
-  const key = createPublicKey({
-    key: Buffer.from(record.key, "base64"),
-    type: "spki",
-    format: "der",
+  const { bundleFromJSON } = require("@sigstore/bundle");
+  const {
+    toSignedEntity,
+    toTrustMaterial,
+    Verifier,
+  } = require("@sigstore/verify");
+  const { TrustedRoot } = require("@sigstore/protobuf-specs");
+  const bundle = bundleFromJSON(record.proof);
+  if (bundle.content.$case !== "messageSignature")
+    throw Error("签名凭据类型不匹配");
+  const entity = toSignedEntity(bundle, payload);
+  if (entity.key.$case !== "certificate") throw Error("缺少 Sigstore 签名证书");
+  const verifier = new Verifier(toTrustMaterial(TrustedRoot.fromJSON(trust)), {
+    ctlogThreshold: 1,
+    tlogThreshold: 1,
+    timestampThreshold: 1,
   });
-  if (
-    key.asymmetricKeyType !== "ed25519" ||
-    !verify(null, payload, key, Buffer.from(record.signature, "base64"))
-  )
-    throw Error("更新签名无效");
-  if (trust.key) {
-    if (record.key !== trust.key || record.pinned !== trust.pinned)
-      throw Error("签名公钥不匹配");
-  } else {
-    // Offline verification uses only the trust root from the installed version.
-    const { bundleFromJSON } = require("@sigstore/bundle");
-    const {
-      toSignedEntity,
-      toTrustMaterial,
-      Verifier,
-    } = require("@sigstore/verify");
-    const { TrustedRoot } = require("@sigstore/protobuf-specs");
-    const bundle = bundleFromJSON(record.proof);
-    if (bundle.content.$case !== "messageSignature")
-      throw Error("签名凭据类型不匹配");
-    const verifier = new Verifier(
-      toTrustMaterial(TrustedRoot.fromJSON(trust.root)),
-    );
-    verifier.verify(toSignedEntity(bundle, payload), {
-      subjectAlternativeName:
-        "^https://github[.]com/z2bguoguo/bilidglab/[.]github/workflows/build[.]yml@refs/heads/main$",
-      extensions: { issuer: "https://token.actions.githubusercontent.com" },
-    });
-  }
+  verifier.verify(entity, {
+    subjectAlternativeName:
+      "^https://github[.]com/z2bguoguo/bilidglab/[.]github/workflows/build[.]yml@refs/heads/main$",
+    extensions: { issuer: "https://token.actions.githubusercontent.com" },
+  });
   return record;
 }
 export function trustFor(dir) {
-  const build = metadata(dir);
-  return build.pinned
-    ? { key: publicId(createPublicKey(read(dir, keyFile))), pinned: true }
-    : { root: JSON.parse(read(dir, "trust-root.json")) };
+  return JSON.parse(read(dir, "trust-root.json"));
 }
 export function checkDirectory(dir, trust, expected, installed = false) {
   const record = JSON.parse(read(dir, signatureFile));
-  const info = metadata(dir);
-  if (
-    record.number !== expected ||
-    info.number !== expected ||
-    record.pinned !== info.pinned ||
-    record.key !== publicId(createPublicKey(read(dir, keyFile)))
-  )
-    throw Error("发布版本或公钥不匹配");
+  if (record.number !== expected || metadata(dir).number !== expected)
+    throw Error("发布版本不匹配");
   if (aggregate(dir, installed) !== record.digest)
     throw Error("程序文件总哈希不匹配，请重新下载完整便携包");
-  verifySignature(record, trust);
-  return record;
+  return verifySignature(record, trust);
 }
