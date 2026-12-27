@@ -56,6 +56,63 @@ export function NoticeLayer({ w, c, preview, children, ...attrs }) {
     </div>
   );
 }
+function PluginSelect({ field, path, api, value, change }) {
+  const [rows, setRows] = useState(field.options || []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function refresh() {
+    setBusy(true);
+    setError("");
+    try {
+      const { options } = await api(path);
+      if (
+        !Array.isArray(options) ||
+        !options.every(
+          (row) =>
+            typeof row?.value === "string" && typeof row.label === "string",
+        )
+      )
+        throw Error("选项列表格式错误");
+      setRows(options);
+      if (!options.length) setError("没有找到可选项");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div>
+      <div className="line">
+        <label style={{ flex: 1, minWidth: 0 }}>
+          {field.label}
+          <select
+            value={value}
+            onChange={(e) => change(e.target.value)}
+            disabled={busy}
+          >
+            {field.placeholder && <option value="">{field.placeholder}</option>}
+            {value && !rows.some((row) => row.value === value) && (
+              <option value={value}>{value}（请刷新确认）</option>
+            )}
+            {rows.map((row) => (
+              <option key={row.value} value={row.value}>
+                {row.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {field.refresh && (
+          <button type="button" onClick={refresh} disabled={busy}>
+            {busy ? "读取中…" : field.refresh}
+          </button>
+        )}
+      </div>
+      {error && <small role="alert">{error}</small>}
+    </div>
+  );
+}
+
 export function PluginPanel({ category, id, api, info, live }) {
   const p = modules[category][id],
     key = category + "/" + id;
@@ -94,17 +151,28 @@ export function PluginPanel({ category, id, api, info, live }) {
     <article className="modulePanel">
       <h2>{p.label}</h2>
       <p>{p.description}</p>
-      {Object.entries(p.settings || {}).map(([k, f]) => (
-        <label key={k}>
-          {f.label}
-          <input
-            type={f.type || "text"}
-            autoComplete="off"
+      {Object.entries(p.settings || {}).map(([k, f]) =>
+        f.refresh || Array.isArray(f.options) ? (
+          <PluginSelect
+            key={k}
+            field={f}
+            api={api}
+            path={`plugin/options/${category}/${id}/${k}`}
             value={values[k] ?? ""}
-            onChange={(e) => set({ ...values, [k]: e.target.value })}
+            change={(value) => set((old) => ({ ...old, [k]: value }))}
           />
-        </label>
-      ))}
+        ) : (
+          <label key={k}>
+            {f.label}
+            <input
+              type={f.type || "text"}
+              autoComplete="off"
+              value={values[k] ?? ""}
+              onChange={(e) => set({ ...values, [k]: e.target.value })}
+            />
+          </label>
+        ),
+      )}
       <div className="line">
         <button
           className="purple"
