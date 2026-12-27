@@ -1,14 +1,4 @@
 import { validEdge, isManual } from "./public/schema.js";
-export const kinds = [
-  "文本",
-  "富文本",
-  "图片",
-  "列表",
-  "进度条",
-  "时钟",
-  "矩形",
-  "手动按钮",
-];
 export const clockPresets = [
   "时:分:秒",
   "时：分：秒",

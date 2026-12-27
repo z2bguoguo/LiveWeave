@@ -150,7 +150,7 @@ export function updater(
               [
                 "--input-type=module",
                 "-e",
-                'await Promise.all(["device","engine","bili","login","journal","update"].map(n=>import("./"+n+".js")))',
+                'await Promise.all(["extensions","engine","journal","update"].map(n=>import("./"+n+".js")))',
               ],
               { cwd: temp, windowsHide: true, timeout: 15000 },
             );

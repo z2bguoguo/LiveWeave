@@ -2,6 +2,7 @@ import { manualButtons } from "./public/schema.js";
 import jsep from "jsep";
 import {
   spec,
+  modules,
   validEdge,
   flowPorts,
   inputFields,
@@ -186,7 +187,7 @@ export const empty = () => ({
   device: {},
   devices: { dg: {} },
 });
-export function engine(state, output, journal) {
+export function engine(state, output, journal, simulation = false) {
   const gates = new Map();
   return async function run(f, start, e, signal) {
     const c = { e, ...state, local: {}, now: Date.now() },
@@ -221,35 +222,19 @@ export function engine(state, output, journal) {
       const d = src.data,
         get = (k) => input(src, k),
         name = render(d.name, c);
-      let x;
-      switch (src.type) {
-        case "get":
-          x = read(c.v, name) ?? 0;
-          break;
-        case "length":
-          x = read(c.lists, name)?.length ?? 0;
-          break;
-        case "field":
-          x = expr(d.path, c);
-          break;
-        case "literal":
-          x = get("value");
-          break;
-        case "math":
-          x = call(binary, d.op, get("a"), get("b"));
-          break;
-        case "choose":
-          x = get("condition") ? get("a") : get("b");
-          break;
-        case "fn":
-          x =
-            d.func === "random"
-              ? Math.random()
-              : call(funcs, d.func, get("value"));
-          break;
-        default:
-          throw Error("无效数据源");
-      }
+      const x = modules.logic[src.type].run({
+        d,
+        get,
+        read,
+        call,
+        check,
+        c,
+        e,
+        name,
+        expr,
+        binary,
+        funcs,
+      });
       journal?.trace("node.calculate", {
         id: src.id,
         kind: src.type,
@@ -285,87 +270,47 @@ export function engine(state, output, journal) {
         journal?.info("node.action", { id: n.id, kind: n.type });
       let port = "next";
       const branch = (b) => (port = b ? "yes" : "no");
-      switch (n.type) {
-        case "branch":
-          branch(get("condition"));
-          break;
-        case "chance":
-          branch(Math.random() * 100 < get("percent"));
-          break;
-        case "gate": {
-          const pass = Date.now() >= (gates.get(name) || 0);
-          if (pass) {
-            if (gates.size >= 4096) gates.delete(gates.keys().next().value);
-            gates.set(name, Date.now() + check(Number(get("ms"))));
-          }
-          branch(pass);
-          break;
-        }
-        case "delay":
-          await output(
-            "delay",
-            Math.min(60000, Math.max(0, check(+get("ms")))),
+      if (n.type !== "event") {
+        const plugin = modules.logic[n.type] || modules.outputs[n.type];
+        const readInput = (key, field = plugin.fields?.[key]) => {
+          if (f.edges.some((l) => l.target === n.id && l.targetHandle === key))
+            return get(key);
+          if (field?.type === "template")
+            return render(d[key] ?? field.default ?? "", c);
+          if (
+            field?.type === "number" ||
+            field?.type === "expression" ||
+            ["value", "ms"].includes(key)
+          )
+            return get(key);
+          return d[key] ?? field?.default;
+        };
+        if (simulation && plugin.local) {
+          output("simulation", plugin.label);
+        } else {
+          const result = plugin.run({
+            n,
+            d,
+            c,
+            e,
+            get,
+            name,
+            read,
+            check,
+            call,
+            expr,
+            render,
+            output,
             signal,
-          );
-          break;
-        case "add":
-        case "local":
-        case "set": {
-          const target = n.type === "local" ? c.local : c.v;
-          const v =
-            n.type === "add"
-              ? check(Number(read(target, name) ?? 0) + Number(get("value")))
-              : get("value");
-          if (!["string", "number", "boolean"].includes(typeof v))
-            throw Error("变量需为文本、数字或布尔值");
-          target[name] = check(v);
-          break;
-        }
-        case "push": {
-          const list = read(c.lists, name) || [];
-          list.push({
-            text: check(String(get("template"))),
-            user: e.user,
-            uid: e.uid,
-            avatar: e.avatar,
-            giftImage: e.giftImage,
-            count: e.count,
-            price: e.price,
-            gift: e.gift,
-            time: c.now,
-            ...c.local,
+            branch,
+            gates,
+            peripherals,
+            inputFields,
+            readInput,
           });
-          c.lists[name] = list.slice(
-            -Math.max(1, Math.min(500, check(Math.floor(get("limit"))))),
-          );
-          break;
-        }
-        case "shift": {
-          const a = read(c.lists, name) || [];
-          if (d.method === "清空") a.length = 0;
-          else if (d.method === "移除尾行") a.pop();
-          else if (d.method === "反转") a.reverse();
-          else a.shift();
-          break;
-        }
-        case "show":
-          c.visible[name] = !!get("condition");
-          break;
-        case "label":
-          c.labels[name] = check(String(get("template")));
-          break;
-        case "log":
-          output("log", String(get("template")));
-          break;
-        case "device": {
-          const op = { family: d.family, action: d.action };
-          for (const field of inputFields(n.type, d).slice(2))
-            op[field] = ["value", "ms"].includes(field)
-              ? Number(get(field))
-              : d[field];
-          output("device", op);
-          if (d.action === "急停") return;
-          break;
+          const next = result?.then ? await result : result;
+          if (next === false) return;
+          if (typeof next === "string") port = next;
         }
       }
       const edge = f.edges.find(

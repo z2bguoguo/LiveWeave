@@ -1,5 +1,13 @@
 import {
-  kinds,
+  views,
+  NoticeLayer,
+  PluginPanel,
+  Resolution,
+  SoundLibrary,
+  effects,
+} from "./studio.jsx";
+import { modules, install } from "./public/schema.js";
+import {
   clock,
   clockPresets,
   historyState,
@@ -77,11 +85,12 @@ import {
   example,
   validEdge,
   flowPorts,
-  sockets,
+  hasSocket,
   isPure,
 } from "./public/schema.js";
 import { render, empty, validate } from "./engine.js";
-import { bluetooth } from "./ble.js";
+import { createPanel as createDg } from "./plugins/devices/dg/panel.jsx";
+import { createPanel as createBili } from "./plugins/platforms/bilibili/panel.jsx";
 const $ = (id) => document.getElementById(id),
   uid = () => crypto.randomUUID(),
   ctx = createContext(null);
@@ -198,7 +207,7 @@ function NodeSelect({ field, options, value, on, label }) {
   const rows = entries(options).map(([id, v]) => ({
     id,
     name: v.label || v,
-    help: optionHelp(field, id, v),
+    help: optionHelp(field, id, v) || v.hint || v.label || v,
   }));
   const selected = rows.find((r) => r.id === value) || rows[0];
   const current = rows.find((r) => r.id === hover) || selected;
@@ -289,8 +298,19 @@ function Block({ id, type, data: d }) {
   effect(() => {
     refreshHandles(id);
   }, [id, keys.join(","), outputs.join(","), refreshHandles]);
+  const { sounds = [], widgets = [] } = useContext(Inventory);
+  const plugin =
+    type === "device"
+      ? peripherals[d.family]
+      : modules.outputs[type] || modules.logic[type];
+  const fieldsFor =
+    type === "event"
+      ? modules.triggers[d.event]?.parameters || {}
+      : plugin?.fields || {};
   const options = {
-    event: Object.fromEntries(eventGroups[group].map((k) => [k, events[k]])),
+    event: Object.fromEntries(
+      (eventGroups[group] || []).map((k) => [k, events[k]]),
+    ),
     op: operatorNames,
     func: functionNames,
     family: Object.fromEntries(
@@ -301,6 +321,21 @@ function Block({ id, type, data: d }) {
     action: Object.keys(peripherals[d.family]?.actions || {}),
     channel: ["A", "B"],
     wave: waves,
+    soundId: {
+      "": "请选择音效",
+      ...Object.fromEntries(sounds.map((v) => [v.id, v.name])),
+    },
+    noticeId: {
+      "": "请选择弹窗",
+      ...Object.fromEntries(
+        widgets.filter((v) => v.kind === "通知弹窗").map((v) => [v.id, v.id]),
+      ),
+    },
+    ...Object.fromEntries(
+      Object.entries(fieldsFor)
+        .filter(([k, f]) => f.options)
+        .map(([k, f]) => [k, f.options]),
+    ),
   };
   const port = (k, right = true) => {
     const exec = flowPorts.includes(k) || k === "in";
@@ -357,12 +392,14 @@ function Block({ id, type, data: d }) {
         </section>
       )}
       {keys.map((k) => {
+        const field = fieldsFor[k],
+          caption = field?.label || titles[k] || k;
         const linked = flow.edges.some(
           (e) => e.target === id && e.targetHandle === k,
         );
         return (
           <section key={k} title={fieldHelp(type, d, k)}>
-            {sockets.includes(k) && type !== "event" && port(k, false)}
+            {hasSocket(type, d, k) && port(k, false)}
             {k === "name" && targets[type]
               ? {
                   v: "变量名",
@@ -370,7 +407,7 @@ function Block({ id, type, data: d }) {
                   widget: "组件名",
                   local: "局部名",
                 }[targets[type]]
-              : titles[k]}
+              : caption}
             {k === "key" ? (
               <input
                 className="nodrag"
@@ -391,15 +428,19 @@ function Block({ id, type, data: d }) {
               >
                 已连接
               </em>
-            ) : !options[k] && (type !== "event" || k === "ms") ? (
+            ) : !options[k] &&
+              field?.type !== "text" &&
+              (type !== "event" || k === "ms") ? (
               <VariableInput
-                label={titles[k]}
+                label={caption}
                 value={d[k]}
                 on={(v) => edit(id, { [k]: v })}
                 mode={
                   k === "name" && targets[type]
                     ? "name"
-                    : k === "template" || k === "name"
+                    : field?.type === "template" ||
+                        k === "template" ||
+                        k === "name"
                       ? "template"
                       : "expression"
                 }
@@ -409,7 +450,7 @@ function Block({ id, type, data: d }) {
               <NodeSelect
                 field={k}
                 options={options[k]}
-                label={titles[k]}
+                label={caption}
                 value={d[k]}
                 on={(v) =>
                   k === "event" ? changeEvent(id, v) : edit(id, { [k]: v })
@@ -418,7 +459,7 @@ function Block({ id, type, data: d }) {
             ) : (
               <Input
                 className="nodrag nowheel"
-                aria-label={titles[k]}
+                aria-label={caption}
                 value={d[k]}
                 on={(v) => edit(id, { [k]: v })}
               />
@@ -439,7 +480,10 @@ function Block({ id, type, data: d }) {
                 ? { chat: "弹幕内容", sc: "留言内容", device: "状态说明" }[
                     d.event
                   ] || titles[k]
-                : portNames[k] || titles[k]
+                : modules.triggers[d.event]?.portNames?.[k] ||
+                  portNames[k] ||
+                  titles[k] ||
+                  k
             : titles[k]}
           {port(k)}
         </section>
@@ -620,6 +664,14 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
   }
   useEditorKeys(graphAction);
   const edit = (id, d) => {
+    if (d.family) {
+      const driver = peripherals[d.family];
+      d = {
+        ...driver.defaults,
+        action: driver.defaults?.action || Object.keys(driver.actions)[0],
+        ...d,
+      };
+    }
     if ("action" in d || "func" in d || "family" in d) {
       const nodes = flow.nodes.map((n) =>
         n.id === id ? { ...n, data: { ...n.data, ...d } } : n,
@@ -669,6 +721,7 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
                 key: "Ctrl+Alt+K",
                 cmd: "",
                 ...n.data,
+                ...modules.triggers[event]?.defaults,
                 ...(event === "manual"
                   ? {
                       buttonId: n.data.buttonId || uid(),
@@ -697,6 +750,7 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
         type === "event"
           ? {
               event,
+              ...modules.triggers[event]?.defaults,
               ...(event === "manual"
                 ? { buttonId: uid(), buttonName: flow.name }
                 : {}),
@@ -956,7 +1010,7 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
               <b>
                 {target.type === "event"
                   ? events[target.data.event]
-                  : spec[target.type][0]}
+                  : spec[target.type]?.[0] || "缺少插件 " + target.type}
               </b>
               {isManual(target) && (
                 <>
@@ -1038,71 +1092,42 @@ function Stage({ c, state, scale = 1, active, drag, selection }) {
     >
       {c.widgets.map((w, i) => {
         if (!drag && state.visible[w.id] === false) return null;
-        let content = ["时钟", "矩形"].includes(w.kind)
-          ? null
-          : Object.hasOwn(state.labels, w.id)
-            ? String(state.labels[w.id])
-            : text(w.text, data);
-        if (["文本", "富文本", "图片"].includes(w.kind))
-          content = (
+        const plugin = views.get(w.kind);
+        const layer = (msg) => {
+          if (!plugin) return drag ? "组件插件缺失 · " + w.kind : null;
+          const context = msg
+            ? { ...data, e: msg.event, local: msg.local, v: msg.v }
+            : data;
+          const override = msg?.text || state.labels[w.id] || null;
+          const content = override ?? text(w.text || "", context);
+          const rich = (values = context) => (
             <RichContent
               w={w}
-              data={data}
+              data={values}
               preview={!!drag}
-              override={
-                Object.hasOwn(state.labels, w.id) ? state.labels[w.id] : null
-              }
+              override={w.kind === "列表" ? null : override}
             />
           );
-        if (w.kind === "列表")
-          content = (
-            Array.isArray(state.lists[w.list]) ? state.lists[w.list] : []
-          ).map((row, j) => (
-            <div key={j} style={{ paddingBottom: w.gap }}>
-              <RichContent
-                w={w}
-                data={{ ...data, row, index: j + 1 }}
-                preview={!!drag}
-              />
-            </div>
-          ));
-        if (w.kind === "进度条")
-          content = (
-            <div
-              style={{
-                background: w.accent,
-                width:
-                  Math.min(100, Math.max(0, (100 * Number(content)) / w.max)) +
-                  "%",
-                height: "100%",
-                borderRadius: w.radius,
-              }}
-            />
-          );
-        const trigger = buttons.find((b) => b.id === w.buttonId);
-        if (w.kind === "手动按钮") {
-          const caption = trigger ? content || trigger.name : "未绑定按钮";
-          content = drag ? (
-            caption
-          ) : (
-            <button
-              className="stageTrigger"
-              disabled={!trigger?.enabled}
-              onClick={() =>
-                api("manual", {
-                  buttonId: trigger.id,
-                  value: w.triggerValue ?? 1,
-                })
-              }
-            >
-              {caption}
-            </button>
-          );
-        }
-        if (w.kind === "矩形") content = null;
-        if (w.kind === "时钟") content = clock(w.format);
+          try {
+            return plugin.render({
+              h: React.createElement,
+              w,
+              data: context,
+              content,
+              rich,
+              preview: !!drag,
+              clock,
+              trigger: buttons.find((b) => b.id === w.buttonId),
+              fire: (buttonId, value) => api("manual", { buttonId, value }),
+            });
+          } catch {
+            return drag ? "组件渲染失败" : null;
+          }
+        };
+        const Wrapper = plugin?.animation ? NoticeLayer : "div";
         return (
-          <div
+          <Wrapper
+            {...(plugin?.animation ? { w, c, preview: !!drag } : {})}
             key={i}
             data-layer={i}
             onPointerDown={drag ? (e) => drag(e, i) : undefined}
@@ -1129,17 +1154,36 @@ function Stage({ c, state, scale = 1, active, drag, selection }) {
               overflowWrap: "anywhere",
             }}
           >
-            {content}
-            {active === i && (
-              <b
-                className="corner"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  drag(e, i, true);
-                }}
-              />
+            {plugin?.animation ? (
+              (msg) => (
+                <>
+                  {layer(msg)}
+                  {active === i && (
+                    <b
+                      className="corner"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        drag(e, i, true);
+                      }}
+                    />
+                  )}
+                </>
+              )
+            ) : (
+              <>
+                {layer()}
+                {active === i && (
+                  <b
+                    className="corner"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      drag(e, i, true);
+                    }}
+                  />
+                )}
+              </>
             )}
-          </div>
+          </Wrapper>
         );
       })}
     </div>
@@ -1332,31 +1376,10 @@ function Designer({ c, set, state, focus }) {
       id: "box" + uid().slice(0, 5),
       x: base.x + 40,
       y: base.y + 60,
-      text:
-        base !== widget
-          ? base.text
-          : kind === "列表"
-            ? "{{index}}   {{row.text}}"
-            : kind === "进度条"
-              ? "{{v.total || 0}}"
-              : "{{e.user}}  {{e.text}}",
-      h: kind === "列表" ? 320 : base.h,
+      ...(base === widget ? views.get(kind)?.defaults : {}),
     };
     if (kind === "手动按钮" && base === widget)
-      Object.assign(o, buttonWidget(buttons[0]?.id || ""));
-    if (kind === "图片" && base === widget)
-      Object.assign(o, {
-        w: 200,
-        h: 200,
-        padding: 0,
-        alpha: 0,
-        text: "{{e.avatar}}",
-        fit: "cover",
-        round: true,
-      });
-    if (kind === "富文本" && base === widget)
-      Object.assign(o, { text: "欢迎 {{e.avatar}} {{e.user}}", h: 140 });
-    if (kind === "时钟" || kind === "矩形") o.text = "";
+      o.buttonId = buttons[0]?.id || "";
     if (at) {
       o.x = Math.min(at.x, Math.max(0, c.width - o.w));
       o.y = Math.min(at.y, Math.max(0, c.height - o.h));
@@ -1370,6 +1393,7 @@ function Designer({ c, set, state, focus }) {
     <main className="split">
       <aside>
         <h3>画布设置</h3>
+        <Resolution c={c} set={set} />
         <div className="pair">
           {field(c, set, "width", "宽度")}
           {field(c, set, "height", "高度")}
@@ -1379,7 +1403,7 @@ function Designer({ c, set, state, focus }) {
         <hr />
         <h3>添加组件</h3>
         <div className="pair">
-          {kinds.map((k) => (
+          {[...views.keys()].map((k) => (
             <button key={k} onClick={() => add(k)}>
               <Plus />
               {k}
@@ -1442,7 +1466,7 @@ function Designer({ c, set, state, focus }) {
               {point.j == null ? (
                 <>
                   <b>添加组件</b>
-                  {kinds.map((kind) => (
+                  {[...views.keys()].map((kind) => (
                     <button key={kind} onClick={() => add(kind, widget, point)}>
                       {kind}
                     </button>
@@ -1507,6 +1531,32 @@ function Designer({ c, set, state, focus }) {
           <>
             <h3>{w.kind}属性</h3>
             {f("id", "组件名称")}
+            {w.kind === "通知弹窗" && (
+              <button
+                className="purple"
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent("studio-notify", {
+                      detail: {
+                        id: w.id,
+                        event: {
+                          user: "小雨",
+                          text: "欢迎来到直播间",
+                          ...state.last,
+                        },
+                        v: state.v,
+                        local: {},
+                      },
+                    }),
+                  )
+                }
+              >
+                预览弹窗
+              </button>
+            )}
+            {Object.entries(views.get(w.kind)?.properties || {}).map(([k, v]) =>
+              f(k, v.label, v.options, v.type),
+            )}
             {w.kind === "手动按钮" && (
               <>
                 {f("buttonId", "绑定手动事件", {
@@ -1594,7 +1644,7 @@ function Designer({ c, set, state, focus }) {
                   multiline
                   value={w.text}
                   runs={w.runs}
-                  rich={["文本", "富文本", "列表"].includes(w.kind)}
+                  rich={["文本", "富文本", "列表", "通知弹窗"].includes(w.kind)}
                   picture={w.kind === "图片"}
                   on={(text, runs) => change({ ...w, text, runs })}
                 />
@@ -1661,221 +1711,45 @@ function Designer({ c, set, state, focus }) {
     </main>
   );
 }
-let disconnectBLE;
-function BrowserLogin({ room, ready, setReady }) {
-  const [ticket, setTicket] = use(null),
-    [message, setMessage] = use(""),
-    [busy, setBusy] = use(false);
-  const mounted = ref(true);
-  effect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const roomRef = ref(room);
-  roomRef.current = room;
-  effect(() => {
-    if (!ticket) return;
-    let disposed = false,
-      timer;
-    async function poll() {
-      try {
-        const { phase } = await api("login/poll", { id: ticket.id });
-        if (disposed) return;
-        if (phase === "success") {
-          setReady(true);
-          setTicket(null);
-          setMessage("登录成功");
-          const room = roomRef.current.trim();
-          if (room)
-            await api("connect", { mode: "web", auth: "browser", room });
-          return;
-        }
-        if (phase !== "waiting") {
-          setTicket(null);
-          setMessage(
-            phase === "incomplete"
-              ? "B 站未提供完整的网页登录校验信息，请重新登录。"
-              : phase === "closed"
-                ? "登录窗口已关闭，尚未完成登录。"
-                : "本次登录已过期，请重新打开登录页。",
-          );
-          return;
-        }
-        timer = setTimeout(poll, 2200);
-      } catch (err) {
-        if (!disposed) {
-          setTicket(null);
-          setMessage(err.message);
-        } else toast(err.message);
-      }
-    }
-    timer = setTimeout(poll, 2000);
-    return () => {
-      disposed = true;
-      clearTimeout(timer);
-      api("login/cancel", { id: ticket.id }).catch(() => {});
-    };
-  }, [ticket]);
-  async function begin() {
-    setBusy(true);
-    setTicket(null);
-    setMessage("正在打开 B 站官方登录页…");
-    try {
-      const session = await api("login/begin");
-      if (!mounted.current) {
-        await api("login/cancel", { id: session.id });
-        return;
-      }
-      setTicket(session);
-      setMessage("请在新窗口完成登录和人机验证。登录成功后窗口会自动关闭。");
-    } catch (err) {
-      setMessage(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="passport">
-      {ready ? (
-        <>
-          <p>已登录 · 仅本次运行有效</p>
-          <button
-            onClick={async () => {
-              await api("login/logout");
-              setReady(false);
-              setMessage("已断开直播并清除本地登录状态");
-            }}
-          >
-            退出本地登录
-          </button>
-        </>
-      ) : (
-        <>
-          <p>
-            {message ||
-              "使用独立的 Edge 或 Chrome 窗口登录。工作台会自动使用本次登录的 Cookie 连接直播间，仅保存在当前进程内。"}
-          </p>
-          <div className="line">
-            <button disabled={busy || !!ticket} onClick={begin}>
-              {ticket ? "等待网页登录" : "打开 B 站官方登录页"}
-            </button>
-            {ticket && (
-              <button
-                onClick={() => {
-                  setTicket(null);
-                  setMessage("已取消登录");
-                }}
-              >
-                取消
-              </button>
-            )}
-          </div>
-          <p>请勿在直播中展示登录窗口。登录期间请保留当前页面。</p>
-        </>
-      )}
-    </div>
-  );
-}
+const DgPanel = createDg({ api, Input, field, json });
+const BiliConnect = createBili({ api, field, toast });
 function Connect({ info, live }) {
-  const [ready, setReady] = use(false);
-  effect(() => {
-    api("login/status").then((r) => setReady(r.loggedIn));
-  }, []);
-  const [o, form] = use({
-    mode: "web",
-    auth: "browser",
-    room: "",
-    cookie: "",
-    app: "",
-    code: "",
-    id: "",
-    secret: "",
-  });
-  const f = (k, l, t) => field(o, form, k, l, null, t);
+  const [id, select] = use(Object.keys(modules.platforms)[0]);
   return (
-    <main className="scroll">
-      <div className="cards liveConnect">
-        <article>
-          <h2>
-            <Radio />
-            哔哩哔哩直播
-          </h2>
-          <p>{live.source}</p>
-          {field(o, form, "mode", "连接方式", {
-            web: "网页弹幕 · 无需开发者 Token",
-            open: "直播开放平台",
-          })}
-          {o.mode === "web" ? (
-            <>
-              {f("room", "直播间号")}
-              {field(o, form, "auth", "登录方式", {
-                browser: "B 站官方网页登录",
-                guest: "游客 · 自动获取访客 Cookie",
-                manual: "手动填写 Cookie",
-              })}
-              {o.auth === "browser" && (
-                <BrowserLogin room={o.room} ready={ready} setReady={setReady} />
-              )}
-              {o.auth === "manual" && f("cookie", "本人 Cookie", "password")}
-              {o.auth === "guest" && (
-                <p>自动获取访客标识，部分房间可能限制访问或隐藏用户名。</p>
-              )}
-            </>
-          ) : (
-            <>
-              {f("app", "项目 ID")}
-              {f("code", "主播身份码", "password")}
-              {f("id", "Access Key ID")}
-              {f("secret", "Access Key Secret", "password")}
-            </>
+    <main className="split">
+      <aside>
+        <h3>直播平台</h3>
+        {Object.values(modules.platforms).map((p) => (
+          <button
+            key={p.id}
+            className={p.id === id ? "active item" : "item"}
+            onClick={() => select(p.id)}
+          >
+            {p.label}
+          </button>
+        ))}
+      </aside>
+      {id === "bili" ? (
+        <BiliConnect info={info} live={live} />
+      ) : (
+        <div className="scroll">
+          {id && (
+            <PluginPanel
+              key={id}
+              category="platforms"
+              id={id}
+              api={api}
+              info={info}
+              live={live}
+            />
           )}
-          <div className="line">
-            <button
-              className="purple"
-              disabled={
-                o.mode === "web" &&
-                ((o.auth === "browser" && !ready) ||
-                  (o.auth === "manual" && !o.cookie.trim()))
-              }
-              onClick={() =>
-                api(
-                  "connect",
-                  o.mode === "web"
-                    ? {
-                        mode: o.mode,
-                        auth: o.auth,
-                        room: o.room.trim(),
-                        cookie: o.auth === "manual" ? o.cookie.trim() : "",
-                      }
-                    : { ...o, cookie: "" },
-                )
-              }
-            >
-              连接直播间
-            </button>
-            <button onClick={() => api("disconnect")}>断开</button>
-          </div>
-          <hr />
-          <h3>
-            <Keyboard /> 快捷键服务
-          </h3>
-          <p>
-            {live.keys.length
-              ? "全局已注册 " + live.keys.join("、")
-              : "网页前台可用 · Windows 全局注册状态见日志"}
-          </p>
-          <p>
-            在蓝图的事件节点中选择快捷键，点击键位框后按组合键。可选择仅管理页或系统全局。连接到急停的快捷键仅在管理页响应。
-          </p>
-        </article>
-      </div>
+        </div>
+      )}
     </main>
   );
 }
-function Peripherals({ info, live }) {
-  const [id, select] = use("dg");
+function Peripherals({ info, live, sounds, setSounds }) {
+  const [id, select] = use(Object.keys(peripherals)[0] || "audio");
   return (
     <main className="split">
       <aside>
@@ -1890,163 +1764,35 @@ function Peripherals({ info, live }) {
             {p.label}
           </button>
         ))}
+        <h3>本机输出</h3>
+        <button
+          className={"item " + (id === "audio" ? "active" : "")}
+          onClick={() => select("audio")}
+        >
+          音效库
+        </button>
+        {info.failures.length > 0 && (
+          <p>无法加载插件 {info.failures.join("、")}</p>
+        )}
       </aside>
       <div className="scroll peripherals">
+        {id === "audio" ? (
+          <SoundLibrary sounds={sounds} set={setSounds} api={api} />
+        ) : (
+          id !== "dg" && (
+            <PluginPanel
+              key={id}
+              id={id}
+              category="devices"
+              api={api}
+              info={info}
+              live={live}
+            />
+          )
+        )}
         {id === "dg" && <DgPanel info={info} live={live} />}
       </div>
     </main>
-  );
-}
-function DgPanel({ info, live }) {
-  const [ip, net] = use(info.ips[0]),
-    [v, ver] = use(4),
-    [qr, image] = use(""),
-    [id, choose] = use(""),
-    [cap, limit] = use(live.state.devices?.dg?.cap || 5),
-    [ble, report] = use("");
-  const d = live.state.devices?.dg || live.state.device;
-  const target = d.slots?.find((s) => s.id === id);
-  const isBLE = target?.ble;
-  effect(() => {
-    if (!target && d.slots?.length)
-      choose(d.target || d.slots.find((x) => x.ble)?.id || d.slots[0].id);
-  }, [target, d.target, d.slots]);
-
-  const refresh = () => api("qr", { ip, v }).then((r) => image(r.qr));
-  effect(() => {
-    refresh();
-  }, [ip, v]);
-  return (
-    <>
-      <div className="devicebar">
-        <div>
-          <h2>DG-LAB</h2>
-          {d.slots?.find((s) => s.id === d.target)?.name || "当前未授权设备"}
-        </div>
-        <button className="red" onClick={() => api("devices/dg/stop")}>
-          <Square />
-          急停并锁定
-        </button>
-      </div>
-      <div className="cards">
-        <article>
-          <h2>DG-LAB · 手机扫码</h2>
-          {field({ ip }, (x) => net(x.ip), "ip", "局域网网卡", info.ips)}
-          <label>
-            连接协议
-            <Input
-              value={v}
-              options={{ 3: "V3 兼容模式", 4: "V4 多设备" }}
-              on={(x) => ver(+x)}
-            />
-          </label>
-          {qr && <img src={qr} width="235" />}
-          <p>手机和电脑连接同一局域网。在 App 中扫描，勿将二维码展示给观众。</p>
-          <button
-            onClick={async () => {
-              await api("rotate");
-              refresh();
-            }}
-          >
-            断开配对并更换二维码
-          </button>
-        </article>
-        <article>
-          <h2>蓝牙直连</h2>
-          <p>
-            请使用 Edge / Chrome，关闭手机对设备的占用，并保持本管理页打开。
-          </p>
-          <div className="line">
-            {[2, 3].map((k) => (
-              <button
-                key={k}
-                onClick={async () => {
-                  if (disconnectBLE) await disconnectBLE();
-                  disconnectBLE = await bluetooth(k, report);
-                }}
-              >
-                郊狼 {k}.0
-              </button>
-            ))}
-            <button onClick={() => disconnectBLE?.()}>断开</button>
-          </div>
-          <p>
-            {d.slots?.some((s) => s.ble)
-              ? d.bleSession
-                ? "蓝牙已连接 · 已授权，无倒计时"
-                : "蓝牙已连接 · 未授权"
-              : ble}
-          </p>
-          <hr />
-          <h2>设备授权</h2>
-          <label>
-            目标设备
-            <Input
-              value={id}
-              options={{
-                "": "选择已连接的设备",
-                ...Object.fromEntries(
-                  (d.slots || []).map((x) => [x.id, x.name]),
-                ),
-              }}
-              on={choose}
-            />
-          </label>
-          <label>
-            软件强度上限
-            <Input type="number" value={cap} on={limit} />
-          </label>
-          {isBLE && (
-            <p>
-              蓝牙直连不计时。授权在当前连接内持续有效，急停、超限保护或断开连接后需重新授权。
-            </p>
-          )}
-          <p>
-            强度与波形分别配置。请先在设备端设置限制，保持物理开关可用。软件急停依赖连接，断线时请立即在设备端停止。
-          </p>
-          <button
-            className="red"
-            onClick={() => {
-              if (
-                confirm(
-                  isBLE
-                    ? "允许已启用的蓝图在本次蓝牙连接期间控制所选设备？授权不计时，保存蓝图仍保留授权。"
-                    : "允许已启用的蓝图控制所选设备 5 分钟？到期自动锁定。",
-                )
-              )
-                api("arm", { id, cap });
-            }}
-          >
-            {isBLE
-              ? d.target === id
-                ? "更新蓝牙授权"
-                : "授权本次蓝牙连接"
-              : "授权 5 分钟"}
-          </button>
-          {d.links?.map((link) => (
-            <p key={link.ref}>
-              {link.protocol} · {link.ref}　收 / 发 {link.rx} / {link.tx}
-              <br />
-              探测应答 {link.replies} / {link.probes}　传输层应答 {link.pongs}
-              <br />
-              往返 {link.latency ?? "—"} 毫秒
-            </p>
-          ))}
-          {d.lastClose && (
-            <p>
-              上次断开 · {d.lastClose.code} · {d.lastClose.reason} ·{" "}
-              {(d.lastClose.ms / 1000).toFixed(1)} 秒<br />
-              探测应答 {d.lastClose.replies} / {d.lastClose.probes}　传输层应答{" "}
-              {d.lastClose.pongs}
-            </p>
-          )}
-          {d.slots?.some((s) => s.hasDevice === false) && (
-            <p>手机已连接，设备槽位报告未就绪。请在 App 中核对硬件状态。</p>
-          )}
-          <pre>{json(d.slots)}</pre>
-        </article>
-      </div>
-    </>
   );
 }
 function Logging() {
@@ -2315,6 +2061,7 @@ function Version({ initial }) {
   );
 }
 function App({ info }) {
+  const [sounds, setSounds] = use(info.sounds);
   const [images, setImages] = use(info.images || []);
   async function upload(file) {
     if (file.size > 5242880) throw Error("图片最大 5 MiB");
@@ -2357,6 +2104,7 @@ function App({ info }) {
   const overlay = location.pathname === "/overlay";
   effect(() => {
     const ev = new EventSource("/events");
+    effects(ev, overlay, toast);
     ev.onopen = () => network(true);
     ev.onerror = () => network(false);
     ev.onmessage = (e) => update(JSON.parse(e.data));
@@ -2517,7 +2265,12 @@ function App({ info }) {
         </button>
       </header>
       <Inventory.Provider
-        value={{ ...inventory(c, demo || live.state, images), upload }}
+        value={{
+          ...inventory(c, demo || live.state, images),
+          upload,
+          sounds,
+          widgets: c.widgets,
+        }}
       >
         {tab === 0 && (
           <Blueprint
@@ -2540,7 +2293,14 @@ function App({ info }) {
         )}
       </Inventory.Provider>
       {tab === 2 && <Connect info={info} live={live} />}
-      {tab === 3 && <Peripherals info={info} live={live} />}
+      {tab === 3 && (
+        <Peripherals
+          info={info}
+          live={live}
+          sounds={sounds}
+          setSounds={setSounds}
+        />
+      )}
       {tab === 4 && <Monitor c={saved} live={live} />}
       {test && (
         <Test
@@ -2577,4 +2337,23 @@ function App({ info }) {
 }
 fetch("/init")
   .then((r) => r.json())
-  .then((info) => createRoot($("root")).render(<App info={info} />));
+  .then(async (info) => {
+    for (const p of info.catalog) {
+      install(p.category, p);
+      if (["logic", "outputs"].includes(p.category)) nodeTypes[p.id] = Block;
+    }
+    const widgets = await Promise.all(
+      info.catalog
+        .filter((p) => p.category === "widgets")
+        .map(async (p) => {
+          try {
+            const mod = await import("/widget/" + p.id + ".js");
+            return [p.label, mod.default];
+          } catch {
+            info.failures.push(p.tag);
+          }
+        }),
+    );
+    for (const entry of widgets) if (entry) views.set(...entry);
+    createRoot($("root")).render(<App info={info} />);
+  });

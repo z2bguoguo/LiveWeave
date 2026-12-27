@@ -4,9 +4,9 @@ import http from "node:http";
 import { once } from "node:events";
 import { setTimeout as wait } from "node:timers/promises";
 import { WebSocket } from "ws";
-import { normalize, signed } from "../bili.js";
-import { strength2, packet3, wave2 } from "../ble.js";
-import { device } from "../device.js";
+import { normalize, signed } from "../plugins/platforms/bilibili/index.js";
+import { strength2, packet3, wave2 } from "../plugins/devices/dg/ble.js";
+import { device } from "../plugins/devices/dg/index.js";
 import { engine, expr, render, validate, empty } from "../engine.js";
 import { initial, validEdge } from "../public/schema.js";
 test("chat -> compare -> conditional enqueue, templates and state", async () => {

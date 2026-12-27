@@ -434,22 +434,44 @@ export function VariableInput({
     </>
   );
 }
-const byType = (keys) => keys.map((type) => ({ type, label: spec[type][0] }));
-const creation = [
-  [
-    "事件触发器",
-    Object.entries(events).map(([event, label]) => ({
-      type: "event",
-      event,
-      label,
-    })),
-  ],
-  ["条件与流程", byType(["branch", "chance", "gate", "delay", "choose"])],
-  ["数据与运算", byType(["field", "get", "length", "literal", "math", "fn"])],
-  ["变量与列表", byType(["set", "add", "local", "push", "shift"])],
-  ["展示与输出", byType(["show", "label", "log", "device"])],
-];
+const byType = (keys) =>
+  keys.filter((k) => spec[k]).map((type) => ({ type, label: spec[type][0] }));
+function buildCreation() {
+  return [
+    [
+      "事件触发器",
+      Object.entries(events).map(([event, label]) => ({
+        type: "event",
+        event,
+        label,
+      })),
+    ],
+    ["条件与流程", byType(["branch", "chance", "gate", "delay", "choose"])],
+    [
+      "数据与运算",
+      byType(
+        Object.keys(spec).filter(
+          (k) =>
+            spec[k][1] === 1 &&
+            !["branch", "chance", "gate", "delay", "choose"].includes(k),
+        ),
+      ),
+    ],
+    ["变量与列表", byType(["set", "add", "local", "push", "shift"])],
+    [
+      "展示与输出",
+      byType(
+        Object.keys(spec).filter(
+          (k) =>
+            spec[k][1] === 2 &&
+            !["set", "add", "local", "push", "shift"].includes(k),
+        ),
+      ),
+    ],
+  ];
+}
 export function NodeMenu({ point, close, add }) {
+  const creation = buildCreation();
   const [active, change] = useState(0),
     [query, search] = useState("");
   const [sub, choose] = useState(Object.keys(eventGroups)[0]);

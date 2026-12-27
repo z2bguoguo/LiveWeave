@@ -1,4 +1,9 @@
-import { operatorNames, functionNames, portNames } from "./public/schema.js";
+import {
+  modules,
+  operatorNames,
+  functionNames,
+  portNames,
+} from "./public/schema.js";
 const fields = {
   ...portNames,
   user: "用户名",
@@ -114,6 +119,18 @@ export function variableLabel(path) {
   const s = path.trim().replace(/\s*\|\|\s*0$/, "");
   if (s === "now") return "当前时间戳";
   if (s === "index") return "序号";
+  const [, id, prop] = s.split(".");
+  if (s.startsWith("devices.") && modules.devices[id]?.variables?.[prop])
+    return (
+      modules.devices[id].label + " · " + modules.devices[id].variables[prop]
+    );
+  if (
+    s.startsWith("e.") &&
+    !dgFields.includes(id) &&
+    portNames[id] &&
+    !fields[id]
+  )
+    return portNames[id];
   const alias = s.replace(/^devices\.dg\./, "device.");
   if (Object.hasOwn(devices, alias)) return "DG-LAB · " + devices[alias];
   if (s.startsWith("e.") && dgFields.includes(s.slice(2)))
@@ -203,6 +220,18 @@ export function choices(all, { target, rows, display, mode }) {
     ),
     ...dgFields.map((k) => item("e." + k)),
   ]);
+  for (const p of Object.values(modules.devices))
+    if (p.variables)
+      add(
+        p.label,
+        Object.keys(p.variables).map((k) => item("devices." + p.id + "." + k)),
+      );
+  for (const p of Object.values(modules.triggers))
+    if (p.portNames)
+      add(
+        p.group + " · " + p.label,
+        Object.keys(p.portNames).map((k) => item("e." + k)),
+      );
   add("时间", [item("now")]);
   if (mode === "expression")
     add(

@@ -20,7 +20,7 @@ import {
   validEdge,
 } from "../public/schema.js";
 import { empty, engine, validate } from "../engine.js";
-import { normalize } from "../bili.js";
+import { normalize } from "../plugins/platforms/bilibili/index.js";
 import { parts } from "../variables.js";
 import { release, verify, selectBuild } from "../update.js";
 
@@ -150,7 +150,7 @@ test("更新包校验和启动时版本选择", (t) => {
 });
 import { fieldHelp, optionHelp } from "../help.js";
 import { peripherals, functionNames, manualButtons } from "../public/schema.js";
-import { waves } from "../device.js";
+import { waves } from "../plugins/devices/dg/index.js";
 test("每个节点字段、端口与下拉选项均具备专属说明", () => {
   for (const type in spec) {
     const d = spec[type][2];

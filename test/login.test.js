@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { loginSession } from "../login.js";
+import { loginSession } from "../plugins/platforms/bilibili/login.js";
 const valid = [
   { domain: ".bilibili.com", name: "SESSDATA", value: "mock-login" },
   { domain: ".bilibili.com", name: "DedeUserID", value: "123" },
@@ -74,7 +74,7 @@ test("浏览器不可用时提供重试提示，不返回内部路径", async ()
   await assert.rejects(login.begin(), /Edge 或 Chrome/);
 });
 
-import { web, connector } from "../bili.js";
+import { web, connector } from "../plugins/platforms/bilibili/index.js";
 test("网页登录会话经真实客户端申请网页票据及弹幕地址", async () => {
   const { login } = setup(() => valid);
   const { id } = await login.begin();

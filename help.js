@@ -1,4 +1,10 @@
-import { events, eventGroups, hints } from "./public/schema.js";
+import {
+  modules,
+  portNames,
+  events,
+  eventGroups,
+  hints,
+} from "./public/schema.js";
 const eventHelp = {
   chat: "收到一条普通弹幕时触发，可使用发言人、弹幕内容和勋章信息。",
   sc: "观众发送醒目留言时触发，可读取正文、价格和展示时长。",
@@ -74,6 +80,11 @@ const methods = {
   反转: "将整个列表的行顺序倒置。",
 };
 export function optionHelp(k, v, label) {
+  if (k === "family" && v !== "dg")
+    return modules.devices[v]?.description || modules.devices[v]?.label;
+  if (k === "event" && !eventHelp[v])
+    return modules.triggers[v]?.hint || events[v];
+  if (k === "action" && !actions[v]) return "在当前设备上执行" + v;
   if (k === "wave")
     return (
       label.label +
@@ -158,6 +169,14 @@ const outputs = {
   maxB: "设备上报的 B 通道强度上限。",
 };
 export function fieldHelp(type, d, k, output = false) {
+  const field =
+    type === "event"
+      ? modules.triggers[d.event]?.parameters?.[k]
+      : (type === "device"
+          ? modules.devices[d.family]
+          : modules.outputs[type] || modules.logic[type]
+        )?.fields?.[k];
+  if (field && !output) return field.hint || field.label;
   if (output && type === "event" && k !== "next") {
     const desc =
       k === "value"
@@ -167,7 +186,7 @@ export function fieldHelp(type, d, k, output = false) {
             popularity: "平台上报的人气数值。",
           }[d.event]
         : outputs[k];
-    return events[d.event] + " · " + desc;
+    return events[d.event] + " · " + (desc || portNames[k] || k);
   }
   if (k === "name")
     return {

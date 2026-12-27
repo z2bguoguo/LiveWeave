@@ -54,8 +54,9 @@ jobs:
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /r:System.Windows.Forms.dll /out:release\Hotkeys.exe Hotkeys.cs
           if ($LASTEXITCODE) { throw '快捷键服务编译失败' }
           Copy-Item (Get-Command node.exe).Source release/node.exe
-          Copy-Item server.js,update.js,journal.js,login.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,PERIPHERALS.md,Hotkeys.cs release
+          Copy-Item server.js,extensions.js,PLUGINS.md,update.js,journal.js,login.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,PERIPHERALS.md,Hotkeys.cs release
           Copy-Item public release -Recurse
+          Copy-Item plugins release -Recurse
           Set-Location release
           npm ci --omit=dev --ignore-scripts
           if ($LASTEXITCODE) { throw '运行依赖安装失败' }
@@ -67,6 +68,7 @@ jobs:
           try {
             Start-Sleep 4
             $c = Invoke-RestMethod http://127.0.0.1:17861/init
+            if ($c.catalog.Count -lt 50 -or $c.failures.Count -gt 0) { throw "插件加载不完整" }
             if (!$c.config.flows.Count) { throw '蓝图配置缺失' }
             if ($c.update.current -ne [int]$env:GITHUB_RUN_NUMBER) { throw "版本号不匹配" }
             if ($c.keys.Count -ne 0) { throw "未配置快捷键时不应注册全局按键" }

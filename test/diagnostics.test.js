@@ -7,7 +7,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { WebSocket } from "ws";
-import { device } from "../device.js";
+import { device } from "../plugins/devices/dg/index.js";
 import { createJournal } from "../journal.js";
 function setup(t, options) {
   const dir = mkdtempSync(join(tmpdir(), "studio-"));
