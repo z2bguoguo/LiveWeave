@@ -1,4 +1,5 @@
 export default {
+  family: "openrgb",
   id: "rgbStatus",
   label: "灯光服务连接变化",
   group: "OpenRGB",

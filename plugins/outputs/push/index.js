@@ -14,6 +14,8 @@ export default {
     const list = read(c.lists, name) || [];
     list.push({
       text: check(String(get("template"))),
+      platform: e.platform,
+      platformName: e.platformName,
       user: e.user,
       uid: e.uid,
       avatar: e.avatar,

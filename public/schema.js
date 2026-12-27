@@ -47,8 +47,66 @@ export const events = {},
 export const groupFor = (key) =>
   Object.keys(eventGroups).find((g) => eventGroups[g].includes(key)) ||
   "直播消息";
-export const eventPorts = (key) => ["next", ...(outputs[key] || [])];
+export function platformFor(event, selected) {
+  const t = modules.triggers[event];
+  return t?.source === "live" ? selected || t.platform || "bili" : "";
+}
+export function supports(platform, event) {
+  const t = modules.triggers[event],
+    p = modules.platforms[platform];
+  if (t?.source !== "live") return !!t && !platform;
+  return (
+    !!p &&
+    (!t.platform || t.platform === platform) &&
+    (!p.liveEvents || p.liveEvents.includes(event))
+  );
+}
+export function sourceChoices() {
+  return Object.fromEntries([
+    ...Object.values(modules.platforms).map((p) => [p.id, p.label]),
+    ["", "本地与外设"],
+  ]);
+}
+export function groupsFor(platform) {
+  return Object.fromEntries(
+    Object.entries(eventGroups)
+      .map(([g, list]) => [g, list.filter((k) => supports(platform, k))])
+      .filter(([, list]) => list.length),
+  );
+}
+export function eventPorts(key, platform) {
+  const id = platformFor(key, platform);
+  const fields =
+    modules.platforms[id]?.eventFields?.[key] || outputs[key] || [];
+  return [
+    "next",
+    ...new Set([...fields, ...(id ? ["platform", "platformName"] : [])]),
+  ];
+}
+export function sourceMatches(d, e) {
+  const t = modules.triggers[d.event];
+  if (!t) return false;
+  if (t.source === "live")
+    return (
+      !!e.platform &&
+      e.platform === platformFor(d.event, d.platform) &&
+      supports(e.platform, d.event)
+    );
+  return !e.platform && (!t.family || t.family === e.family);
+}
+export function normalizeEvent(e) {
+  if (!e.platform) return e;
+  const platformName = modules.platforms[e.platform]?.label;
+  if (!platformName) throw Error("直播平台未加载");
+  return { ...e, platformName };
+}
+export function rememberEvent(state, e) {
+  state.last = e;
+  if (e.platform) (state.streams ??= {})[e.platform] = e;
+}
 export const portNames = {
+  platform: "平台编号",
+  platformName: "直播平台",
   avatar: "用户头像",
   giftImage: "礼物图片",
   giftId: "礼物编号",
@@ -157,7 +215,7 @@ export function inputFields(type, d) {
   return Object.keys(spec[type]?.[2] || {});
 }
 export function outputFields(type, d) {
-  if (type === "event") return eventPorts(d.event);
+  if (type === "event") return eventPorts(d.event, d.platform);
   if (type === "device" && d.action === "急停") return [];
   return spec[type]?.[3] || [];
 }
@@ -168,6 +226,11 @@ export function migrate(config) {
       f.flowId = crypto.randomUUID();
     used.add(f.flowId);
     for (const n of f.nodes) {
+      if (
+        n.type === "event" &&
+        modules.triggers[n.data.event]?.source === "live"
+      )
+        n.data.platform = platformFor(n.data.event, n.data.platform);
       if (isManual(n)) {
         n.data.buttonId ||= crypto.randomUUID();
         n.data.buttonName ??= f.name;
@@ -191,7 +254,9 @@ export function migrate(config) {
       if (
         src?.type !== "event" ||
         !modules.triggers[src.data.event] ||
-        eventPorts(src.data.event).includes(l.sourceHandle) ||
+        eventPorts(src.data.event, src.data.platform).includes(
+          l.sourceHandle,
+        ) ||
         !legacyPorts.includes(l.sourceHandle)
       )
         continue;
@@ -242,7 +307,7 @@ export function validEdge(nodes, l) {
 }
 export function example() {
   const nodes = [
-    ["event", 30, 80, { event: "chat" }],
+    ["event", 30, 80, { event: "chat", platform: "bili" }],
     ["math", 310, 360, { op: "包含", b: '"排队"' }],
     ["branch", 600, 80, {}],
     ["push", 890, 50, {}],

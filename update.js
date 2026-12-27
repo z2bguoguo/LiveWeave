@@ -1,3 +1,5 @@
+import { checkDirectory, trustFor, signatureFile } from "./integrity.js";
+import { mirrors, latest, fetchZip, unpack } from "./delivery.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -6,13 +8,12 @@ import {
   renameSync,
   mkdirSync,
   rmSync,
-  readdirSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import { spawnSync, execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { spawnSync } from "node:child_process";
+
 import { writeFile } from "node:fs/promises";
-const execute = promisify(execFile);
+
 import { fileURLToPath } from "node:url";
 
 const repo = "z2bguoguo/bilidglab",
@@ -75,7 +76,15 @@ export function updater(
     process.env.APP_ROOT &&
     process.platform === "win32"
   );
+  const installed = process.cwd();
+  const signed = !!current && existsSync(join(installed, signatureFile));
+  let prefixes = [];
+  try {
+    prefixes = mirrors(read(settings, {}).mirrors || []);
+  } catch {}
   const state = {
+    mirrors: prefixes,
+    signed,
     current,
     version: current
       ? "第 " + current + " 版"
@@ -100,66 +109,80 @@ export function updater(
     task = (async () => {
       try {
         report("checking", "检查 GitHub 发布版本…");
-        const res = await fetcher(
-          "https://api.github.com/repos/" + repo + "/releases/latest",
-          {
-            signal: AbortSignal.timeout(12000),
-            redirect: "error",
-            headers: {
-              Accept: "application/vnd.github+json",
-              "User-Agent": "BiliDG-Studio",
-            },
-          },
-        );
-        if (!res.ok) throw Error("GitHub HTTP " + res.status);
-        const asset = release(await res.json());
+        const trust = signed ? trustFor(installed) : null;
+        const found = trust
+          ? await latest(fetcher, state.mirrors, trust)
+          : null;
+        const asset =
+          found?.record ||
+          release(
+            await (
+              await fetcher(
+                "https://api.github.com/repos/" + repo + "/releases/latest",
+                { signal: AbortSignal.timeout(12000), redirect: "error" },
+              )
+            ).json(),
+          );
         state.latest = asset.number;
         if (asset.number <= current) {
           report("current", "已是最新版本");
           return;
         }
-        if (!download || !enabled) {
+        if (!download || !enabled || !trust) {
           report("available", "可更新到第 " + asset.number + " 版");
           return;
         }
         mkdirSync(dir, { recursive: true });
         const staged = join(dir, "build-" + asset.number);
-        if (!existsSync(staged)) {
-          report("downloading", "正在下载并校验第 " + asset.number + " 版");
-          const response = await fetcher(asset.url, {
-            signal: AbortSignal.timeout(180000),
-          });
-          if (!response.ok) throw Error("下载失败 HTTP " + response.status);
-          const buf = Buffer.from(await response.arrayBuffer());
-          verify(buf, asset);
-          const id = randomUUID(),
-            zip = join(dir, id + ".zip"),
-            temp = join(dir, id);
+        const validateStage = (path) => {
+          if (!complete(path)) throw Error("便携包文件不完整");
+          const record = checkDirectory(path, trust, asset.number);
+          if (record.digest !== asset.digest || record.key !== asset.key)
+            throw Error("更新包与签名信息不一致");
+        };
+        let valid = false;
+        if (existsSync(staged)) {
           try {
-            await writeFile(zip, buf);
-            mkdirSync(temp);
-            const tar = join(process.env.SystemRoot, "System32", "tar.exe");
-            await execute(tar, ["-xf", zip, "-C", temp], {
-              windowsHide: true,
-              timeout: 60000,
-            });
-            if (build(temp) !== asset.number || !complete(temp))
-              throw Error("解压或文件检查失败");
-            await execute(
-              join(temp, "node.exe"),
-              [
-                "--input-type=module",
-                "-e",
-                'await Promise.all(["extensions","engine","journal","update"].map(n=>import("./"+n+".js")))',
-              ],
-              { cwd: temp, windowsHide: true, timeout: 15000 },
-            );
-
-            renameSync(temp, staged);
-          } finally {
-            rmSync(zip, { force: true });
-            rmSync(temp, { recursive: true, force: true });
+            validateStage(staged);
+            valid = true;
+          } catch {
+            renameSync(staged, staged + ".invalid-" + randomUUID());
           }
+        }
+        if (!valid) {
+          let error;
+          for (const prefix of new Set([found.prefix, ...state.mirrors, ""])) {
+            const id = randomUUID(),
+              zip = join(dir, id + ".zip"),
+              temp = join(dir, id);
+            try {
+              report(
+                "downloading",
+                "正在通过 " +
+                  (prefix ? new URL(prefix).hostname : "GitHub") +
+                  " 下载第 " +
+                  asset.number +
+                  " 版并验证签名",
+              );
+              await writeFile(
+                zip,
+                await fetchZip(fetcher, prefix, asset.number),
+                { flag: "wx" },
+              );
+              mkdirSync(temp);
+              await unpack(zip, temp);
+              validateStage(temp);
+              renameSync(temp, staged);
+              valid = true;
+              break;
+            } catch (e) {
+              error = e;
+            } finally {
+              rmSync(zip, { force: true });
+              rmSync(temp, { recursive: true, force: true });
+            }
+          }
+          if (!valid) throw error;
         }
         save(join(dir, "next.json"), { number: asset.number });
         report("ready", "已校验第 " + asset.number + " 版，下次启动生效");
@@ -174,11 +197,24 @@ export function updater(
   return {
     state,
     check,
+    setMirrors(input) {
+      if (task) throw Error("正在检查更新，请稍后再保存");
+      const list = mirrors(input);
+      mkdirSync(dir, { recursive: true });
+      save(settings, { ...read(settings, {}), mirrors: list });
+      state.mirrors = list;
+      report(
+        "idle",
+        list.length
+          ? "已保存镜像，依次尝试，失败后直连 GitHub"
+          : "已恢复 GitHub 直连",
+      );
+    },
     configure(auto) {
       if (!enabled || typeof auto !== "boolean")
         throw Error("仅 Windows 便携包支持自动更新");
       mkdirSync(dir, { recursive: true });
-      save(settings, { auto });
+      save(settings, { ...read(settings, {}), auto });
       state.auto = auto;
       if (auto) check(true);
     },
@@ -208,14 +244,22 @@ export function selectBuild(root) {
   const next = read(file, {}).number;
   if (!Number.isSafeInteger(next) || next <= build(root)) return root;
   const dir = join(folder, "build-" + next);
-  return build(dir) === next && complete(dir) ? dir : root;
+  if (build(dir) !== next || !complete(dir)) return root;
+  try {
+    checkDirectory(dir, trustFor(root), next);
+    return dir;
+  } catch (e) {
+    console.error("新版校验失败，保留原版", e.message);
+    return root;
+  }
 }
 if (
   process.argv[2] === "--launch" &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  const root = process.cwd(),
-    current = selectBuild(root);
+  const root = process.cwd();
+  checkDirectory(root, trustFor(root), build(root), true);
+  const current = selectBuild(root);
   const env = {
     ...process.env,
     APP_ROOT: root,

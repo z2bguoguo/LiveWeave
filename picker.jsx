@@ -16,7 +16,13 @@ import { marks, Toolbar, runsOf, styledDoc } from "./rich.jsx";
 import { baseKeymap } from "prosemirror-commands";
 import "prosemirror-view/style/prosemirror.css";
 import { choices, parts } from "./variables.js";
-import { hints, spec, events, eventGroups } from "./public/schema.js";
+import {
+  hints,
+  spec,
+  events,
+  sourceChoices,
+  groupsFor,
+} from "./public/schema.js";
 export const Inventory = createContext(null);
 const schema = new Schema({
   marks,
@@ -440,11 +446,18 @@ function buildCreation() {
   return [
     [
       "事件触发器",
-      Object.entries(events).map(([event, label]) => ({
-        type: "event",
-        event,
-        label,
-      })),
+      Object.entries(sourceChoices()).flatMap(([platform, source]) =>
+        Object.entries(groupsFor(platform)).flatMap(([group, items]) =>
+          items.map((event) => ({
+            type: "event",
+            event,
+            platform,
+            source,
+            group,
+            label: events[event],
+          })),
+        ),
+      ),
     ],
     ["条件与流程", byType(["branch", "chance", "gate", "delay", "choose"])],
     [
@@ -474,12 +487,18 @@ export function NodeMenu({ point, close, add }) {
   const creation = buildCreation();
   const [active, change] = useState(0),
     [query, search] = useState("");
-  const [sub, choose] = useState(Object.keys(eventGroups)[0]);
+  const [platform, select] = useState(creation[0][1][0]?.platform || "");
+  const categories = groupsFor(platform);
+  const [sub, choose] = useState(Object.keys(categories)[0]);
   const groups = !query && active === 0;
   const list = query
-    ? creation.flatMap((x) => x[1]).filter((it) => it.label.includes(query))
+    ? creation
+        .flatMap((x) => x[1])
+        .filter((it) =>
+          [it.source, it.group, it.label].join(" ").includes(query),
+        )
     : groups
-      ? creation[0][1].filter((x) => eventGroups[sub].includes(x.event))
+      ? creation[0][1].filter((x) => x.platform === platform && x.group === sub)
       : creation[active][1];
   return (
     <Floating
@@ -517,26 +536,47 @@ export function NodeMenu({ point, close, add }) {
           ))}
         </div>
         {groups && (
-          <div>
-            {Object.keys(eventGroups).map((g) => (
-              <button
-                key={g}
-                className={sub === g ? "active" : ""}
-                onMouseEnter={() => choose(g)}
-                onClick={() => choose(g)}
-              >
-                {g} <span>›</span>
-              </button>
-            ))}
-          </div>
+          <>
+            <div>
+              {Object.entries(sourceChoices()).map(([id, label]) => (
+                <button
+                  key={id}
+                  className={platform === id ? "active" : ""}
+                  onMouseEnter={() => {
+                    select(id);
+                    choose(Object.keys(groupsFor(id))[0]);
+                  }}
+                  onClick={() => {
+                    select(id);
+                    choose(Object.keys(groupsFor(id))[0]);
+                  }}
+                >
+                  {label} <span>›</span>
+                </button>
+              ))}
+            </div>
+            <div>
+              {Object.keys(categories).map((g) => (
+                <button
+                  key={g}
+                  className={sub === g ? "active" : ""}
+                  onMouseEnter={() => choose(g)}
+                  onClick={() => choose(g)}
+                >
+                  {g} <span>›</span>
+                </button>
+              ))}
+            </div>
+          </>
         )}
         <div key={active + query}>
           {list.map((item) => (
             <button
               title={hints[item.type]}
-              key={item.label}
+              key={[item.type, item.platform, item.event].join("/")}
               onClick={() => add(item)}
             >
+              {query && item.source ? item.source + " · " : ""}
               {item.label}
             </button>
           ))}

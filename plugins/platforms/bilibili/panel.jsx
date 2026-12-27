@@ -145,7 +145,7 @@ export function createPanel({ api, field, toast }) {
               <Radio />
               哔哩哔哩直播
             </h2>
-            <p>{live.source}</p>
+            <p>{live.sources?.bili || "未连接"}</p>
             {field(o, form, "mode", "连接方式", {
               web: "网页弹幕 · 无需开发者 Token",
               open: "直播开放平台",

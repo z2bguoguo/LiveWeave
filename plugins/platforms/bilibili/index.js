@@ -320,6 +320,22 @@ export function connector(emit, status, journal) {
 import { loginSession } from "./login.js";
 export default {
   id: "bili",
+  liveEvents: [
+    "chat",
+    "gift",
+    "like",
+    "enter",
+    "follow",
+    "share",
+    "live",
+    "end",
+    "popularity",
+    "any",
+    "raw",
+    "guard",
+    "sc",
+    "scDelete",
+  ],
   order: 0,
   label: "哔哩哔哩直播",
   create({ emit, status, journal }) {

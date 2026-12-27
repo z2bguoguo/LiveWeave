@@ -6,7 +6,13 @@ import {
   SoundLibrary,
   effects,
 } from "./studio.jsx";
-import { modules, install } from "./public/schema.js";
+import {
+  modules,
+  install,
+  sourceChoices,
+  groupsFor,
+  platformFor,
+} from "./public/schema.js";
 import {
   clock,
   clockPresets,
@@ -69,7 +75,6 @@ import {
   isManual,
   manualButtons,
   events,
-  eventGroups,
   groupFor,
   eventPorts,
   portNames,
@@ -231,6 +236,7 @@ function NodeSelect({ field, options, value, on, label }) {
     e.preventDefault();
     if (e.key === "Escape") return close();
     if (!open) return show();
+    if (!current) return;
     if (e.key === "Enter" || e.key === " ") return choose(current.id);
     const idx = rows.indexOf(current);
     const next =
@@ -292,6 +298,11 @@ function Block({ id, type, data: d }) {
   const refreshHandles = useUpdateNodeInternals();
   const outputs = outputFields(type, d);
   const group = groupFor(d.event);
+  const platform = platformFor(d.event, d.platform),
+    groups = groupsFor(platform);
+  const sources = sourceChoices();
+  if (platform && !sources[platform])
+    sources[platform] = "未加载 · " + platform;
   const pageOnly =
     type === "event" && d.event === "key" && emergencySources(flow).has(id);
   const keys = inputFields(type, d).filter((k) => !pageOnly || k !== "scope");
@@ -308,9 +319,7 @@ function Block({ id, type, data: d }) {
       ? modules.triggers[d.event]?.parameters || {}
       : plugin?.fields || {};
   const options = {
-    event: Object.fromEntries(
-      (eventGroups[group] || []).map((k) => [k, events[k]]),
-    ),
+    event: Object.fromEntries((groups[group] || []).map((k) => [k, events[k]])),
     op: operatorNames,
     func: functionNames,
     family: Object.fromEntries(
@@ -374,17 +383,37 @@ function Block({ id, type, data: d }) {
         </small>
       </strong>
       {type === "event" && (
-        <section title={fieldHelp(type, d, "group")}>
-          事件大类
-          <NodeSelect
-            field="group"
-            label="事件大类"
-            className="nodrag nowheel"
-            value={group}
-            on={(v) => changeEvent(id, eventGroups[v][0])}
-            options={Object.keys(eventGroups)}
-          />
-        </section>
+        <>
+          <section title="指定直播平台。本地控制和外设单独分组，其他平台的同名事件不会触发。">
+            事件来源
+            <NodeSelect
+              field="platform"
+              label="事件来源"
+              value={platform}
+              options={sources}
+              on={(v) => {
+                const choices = Object.values(groupsFor(v)).flat();
+                if (choices.length)
+                  changeEvent(
+                    id,
+                    choices.includes(d.event) ? d.event : choices[0],
+                    v,
+                  );
+              }}
+            />
+          </section>
+          <section title={fieldHelp(type, d, "group")}>
+            事件大类
+            <NodeSelect
+              field="group"
+              label="事件大类"
+              className="nodrag nowheel"
+              value={group}
+              on={(v) => changeEvent(id, groups[v][0], platform)}
+              options={Object.keys(groups)}
+            />
+          </section>
+        </>
       )}
       {pageOnly && (
         <section title="此快捷键的执行路径包含急停，不注册到 Windows 全局。">
@@ -453,7 +482,9 @@ function Block({ id, type, data: d }) {
                 label={caption}
                 value={d[k]}
                 on={(v) =>
-                  k === "event" ? changeEvent(id, v) : edit(id, { [k]: v })
+                  k === "event"
+                    ? changeEvent(id, v, platform)
+                    : edit(id, { [k]: v })
                 }
               />
             ) : (
@@ -693,8 +724,8 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
       ),
     }));
   };
-  function changeEvent(id, event) {
-    const keep = eventPorts(event);
+  function changeEvent(id, event, platform) {
+    const keep = eventPorts(event, platform);
     const edges = flow.edges.filter(
       (l) => l.source !== id || keep.includes(l.sourceHandle),
     );
@@ -729,6 +760,7 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
                     }
                   : {}),
                 event,
+                platform: platform || undefined,
               },
             }
           : n,
@@ -736,7 +768,7 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
       edges,
     });
   }
-  function insert(type, e, event = "chat") {
+  function insert(type, e, event = "chat", platform) {
     const pos = rf.current.screenToFlowPosition(
       e
         ? { x: e.clientX, y: e.clientY }
@@ -751,6 +783,7 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
           ? {
               event,
               ...modules.triggers[event]?.defaults,
+              platform: platformFor(event, platform) || undefined,
               ...(event === "manual"
                 ? { buttonId: uid(), buttonName: flow.name }
                 : {}),
@@ -1041,8 +1074,8 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
               <NodeMenu
                 point={point}
                 close={() => menu(null)}
-                add={({ type, event }) => {
-                  insert(type, point, event);
+                add={({ type, event, platform }) => {
+                  insert(type, point, event, platform);
                   menu(null);
                 }}
               />
@@ -1917,6 +1950,12 @@ function Monitor({ c, live }) {
             </div>
           ))}
           <hr />
+          {Object.entries(live.state.streams || {}).map(([id, e]) => (
+            <details key={id}>
+              <summary>{e.platformName} · 最近事件</summary>
+              <pre>{json(e)}</pre>
+            </details>
+          ))}
           <h3>最近事件</h3>
           <pre>{json(live.state.last)}</pre>
         </article>
@@ -1932,9 +1971,25 @@ function Monitor({ c, live }) {
   );
 }
 function Test({ c, close, preview }) {
+  const [platform, setPlatform] = use("bili");
+  const choices = Object.values(groupsFor(platform)).flat();
+  function sample(p, k) {
+    const data = JSON.parse(body);
+    setPlatform(p);
+    change(
+      json({
+        ...data,
+        type: k,
+        platform: p || undefined,
+        family: modules.triggers[k]?.family,
+      }),
+    );
+    result(null);
+  }
   const [body, change] = use(
       json({
         type: "chat",
+        platform: "bili",
         user: "星野",
         text: "我要排队",
         uid: "101",
@@ -1953,10 +2008,38 @@ function Test({ c, close, preview }) {
         </button>
       </div>
       <p>读取当前草稿。跳过等待，仅记录设备指令，不写入正式数据。</p>
+      <label>
+        模拟来源
+        <Input
+          options={sourceChoices()}
+          value={platform}
+          on={(p) => sample(p, Object.values(groupsFor(p)).flat()[0])}
+        />
+      </label>
+      <label>
+        模拟事件
+        <Input
+          options={Object.fromEntries(choices.map((k) => [k, events[k]]))}
+          value={(() => {
+            try {
+              return JSON.parse(body).type;
+            } catch {
+              return "";
+            }
+          })()}
+          on={(k) => sample(platform, k)}
+        />
+      </label>
       <textarea
         rows={10}
         value={body}
-        onChange={(e) => change(e.target.value)}
+        onChange={(e) => {
+          change(e.target.value);
+          try {
+            const d = JSON.parse(e.target.value);
+            setPlatform(d.platform ?? platformFor(d.type));
+          } catch {}
+        }}
       />
       <button
         className="purple"
@@ -1991,6 +2074,7 @@ const tabs = [
 ];
 function Version({ initial }) {
   const [version, update] = use(initial),
+    [mirrors, setMirrors] = use(initial.mirrors.join("\n")),
     [open, toggle] = use(false);
   effect(() => {
     const timer = setInterval(
@@ -2029,6 +2113,38 @@ function Version({ initial }) {
             {version.enabled
               ? "启动及运行期间自动检查。新版校验通过后，下次启动时生效。"
               : "自动安装仅适用于通过启动脚本运行的 Windows 便携版。"}
+          </p>
+          <label>
+            GitHub 镜像前缀（每行一个）
+            <textarea
+              rows={3}
+              placeholder="https://你的镜像站/"
+              value={mirrors}
+              onChange={(e) => setMirrors(e.target.value)}
+            />
+          </label>
+          <p>
+            支持在完整 GitHub 链接前加 HTTPS
+            前缀的镜像。按顺序尝试，最后直连。留空仅直连。
+          </p>
+          <button
+            onClick={async () => {
+              const v = await api("update/mirrors", {
+                mirrors: mirrors
+                  .split(/\r?\n/)
+                  .map((s) => s.trim())
+                  .filter(Boolean),
+              });
+              update(v);
+              setMirrors(v.mirrors.join("\n"));
+            }}
+          >
+            保存镜像设置
+          </button>
+          <p>
+            {version.signed
+              ? "发行版 · 更新需通过公钥签名与整包哈希校验"
+              : "当前构建未签名，仅可检查版本"}
           </p>
           <p>{version.message}</p>
           <div className="line">

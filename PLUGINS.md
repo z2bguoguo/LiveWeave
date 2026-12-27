@@ -65,7 +65,7 @@ export default {
 
 ## 直播平台与外设
 
-平台声明 settings 与 create({emit,status,log})，返回 start(values)、stop()。可用 status("已连接") 更新状态，用 emit({type:"chat",user:"昵称",text:"消息"}) 发送标准事件。新事件应同时提供独立触发器。多平台共用标准事件时可用 e.platform 区分来源。
+平台声明 settings 与 create({emit,status,log})，返回 start(values)、stop()。可用 status("已连接") 更新状态，用 emit({type:"chat",user:"昵称",text:"消息"}) 发送标准事件。新事件应同时提供独立触发器。平台插件用 `liveEvents: ["chat", "gift", "raw", "any"]` 声明支持的事件，可用 `eventFields: { chat: ["user", "text"] }` 限定引出端口。省略 liveEvents 时可使用共享的直播事件。新直播触发器声明 `source: "live"`，专属事件另填 `platform` 为平台编号。平台编号和名称由宿主写入 e.platform 与 e.platformName，无须自行填入。每个事件节点绑定一个平台，按平台过滤普通事件与通配事件。不同平台可共用同一个触发器定义，各自的最近事件保存在 streams[平台编号]。
 
 外设声明 actions 将中文动作名称映射到字段名数组。defaults、fields 定义动作参数，variables 定义可用于蓝图与展示页的状态字段。create({emit,log}) 返回 connect(values)、disconnect()、execute(op,signal)、status()。op 包括 family、action 以及当前动作的参数。status 同步返回可公开的状态对象。设备发送事件时自动携带 family。
 

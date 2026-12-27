@@ -1,5 +1,7 @@
 import {
   modules,
+  eventPorts,
+  supports,
   operatorNames,
   functionNames,
   portNames,
@@ -26,6 +28,8 @@ const fields = {
   "raw.data.guard_level": "大航海等级",
 };
 const row = {
+  platform: "平台编号",
+  platformName: "直播平台",
   avatar: "用户头像",
   giftImage: "礼物图片",
   text: "内容",
@@ -120,6 +124,12 @@ export function variableLabel(path) {
   if (s === "now") return "当前时间戳";
   if (s === "index") return "序号";
   const [, id, prop] = s.split(".");
+  if (s.startsWith("streams."))
+    return (
+      (modules.platforms[id]?.label || id) +
+      " · " +
+      (fields[prop] || portNames[prop] || prop)
+    );
   if (s.startsWith("devices.") && modules.devices[id]?.variables?.[prop])
     return (
       modules.devices[id].label + " · " + modules.devices[id].variables[prop]
@@ -214,6 +224,16 @@ export function choices(all, { target, rows, display, mode }) {
     "列表长度",
     [...all.lists].map((k) => item(keyPath("lists", k) + ".length")),
   );
+  for (const p of Object.values(modules.platforms)) {
+    const keys = Object.keys(modules.triggers)
+      .filter((k) => supports(p.id, k))
+      .flatMap((k) => eventPorts(k, p.id))
+      .filter((k) => k !== "next");
+    add(
+      p.label + " · 最近事件",
+      [...new Set(keys)].map((k) => item("streams." + p.id + "." + k)),
+    );
+  }
   add("DG-LAB 设备", [
     ...Object.keys(devices).map((k) =>
       item(k.replace("device.", "devices.dg.")),
@@ -272,7 +292,7 @@ const symbols = {
   ends: "以此结尾",
 };
 const refs =
-  /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?<![\p{L}\p{N}_$])(?:(?:e|v|local|row|lists|device|devices)(?:\.[\p{L}_$][\p{L}\p{N}_$]*|\[(?:\d+|"(?:[^"\\]|\\.)*")\])+|(?:now|index|image_[0-9a-f]{64})\b)|\b(?:true|false)\b|\b[a-z]+(?=\()|===|!==|==|!=|>=|<=|&&|\|\||\*\*|[+*/%><!?:-]/gu;
+  /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?<![\p{L}\p{N}_$])(?:(?:e|v|local|row|lists|device|devices|streams)(?:\.[\p{L}_$][\p{L}\p{N}_$]*|\[(?:\d+|"(?:[^"\\]|\\.)*")\])+|(?:now|index|image_[0-9a-f]{64})\b)|\b(?:true|false)\b|\b[a-z]+(?=\()|===|!==|==|!=|>=|<=|&&|\|\||\*\*|[+*/%><!?:-]/gu;
 export function parts(value, mode) {
   const text = String(value ?? "");
   const result = [];

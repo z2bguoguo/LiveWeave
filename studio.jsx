@@ -133,7 +133,7 @@ export function PluginPanel({ category, id, api, info, live }) {
             ))}
         </>
       ) : (
-        <p>{live.source}</p>
+        <p>{live.sources?.[id] || "未连接"}</p>
       )}
     </article>
   );

@@ -1,4 +1,5 @@
 export default {
+  family: "ha",
   id: "haState",
   label: "实体状态变化",
   group: "Home Assistant",

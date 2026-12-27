@@ -1,4 +1,5 @@
 export default {
+  source: "live",
   wildcard: true,
   id: "raw",
   label: "原始命令",

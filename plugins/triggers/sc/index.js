@@ -1,4 +1,6 @@
 export default {
+  source: "live",
+  platform: "bili",
   id: "sc",
   label: "醒目留言",
   group: "直播消息",

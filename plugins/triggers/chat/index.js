@@ -1,4 +1,5 @@
 export default {
+  source: "live",
   id: "chat",
   label: "弹幕",
   group: "直播消息",

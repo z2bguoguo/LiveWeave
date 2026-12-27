@@ -24,6 +24,10 @@ const keys = [
   "order",
   "choices",
   "source",
+  "platform",
+  "family",
+  "liveEvents",
+  "eventFields",
   "parameters",
 ];
 const nameOK = (s) =>
@@ -78,6 +82,13 @@ export async function discover(root) {
           (!p.actions || !Object.values(p.actions).every(Array.isArray))
         )
           throw Error("设备动作无效");
+        if (
+          category === "platforms" &&
+          ((p.liveEvents && !Array.isArray(p.liveEvents)) ||
+            (p.eventFields &&
+              !Object.values(p.eventFields).every(Array.isArray)))
+        )
+          throw Error("平台事件声明无效");
         const descriptor = JSON.parse(
           JSON.stringify(
             Object.fromEntries(

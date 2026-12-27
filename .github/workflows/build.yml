@@ -54,7 +54,7 @@ jobs:
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /r:System.Windows.Forms.dll /out:release\Hotkeys.exe Hotkeys.cs
           if ($LASTEXITCODE) { throw '快捷键服务编译失败' }
           Copy-Item (Get-Command node.exe).Source release/node.exe
-          Copy-Item server.js,extensions.js,PLUGINS.md,update.js,journal.js,login.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,PERIPHERALS.md,Hotkeys.cs release
+          Copy-Item server.js,integrity.js,delivery.js,extensions.js,PLUGINS.md,update.js,journal.js,login.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,PERIPHERALS.md,Hotkeys.cs release
           Copy-Item public release -Recurse
           Copy-Item plugins release -Recurse
           Set-Location release
@@ -89,13 +89,39 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
+      id-token: write
     runs-on: ubuntu-latest
     steps:
+      - name: 检出签名工具
+        uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 安装锁定的签名依赖
+        run: npm ci --ignore-scripts
       - name: 下载构建产物
         uses: actions/download-artifact@v4
         with:
           name: BiliDG-Windows-x64
+      - name: 解包 Windows 构建
+        run: |
+          unzip -q BiliDG-Windows-x64.zip -d release
+          rm BiliDG-Windows-x64.zip
+      - name: 签署整包总哈希并验证工作流身份
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: node sign-release.js
+      - name: 重新打包并离线验签
+        run: |
+          (cd release && zip -qr ../BiliDG-Windows-x64.zip .)
+          cp release/release.sig .
+          node --input-type=module <<'JS'
+          import { unpack } from './delivery.js'
+          import { checkDirectory, trustFor } from './integrity.js'
+          await unpack('BiliDG-Windows-x64.zip','checked')
+          checkDirectory('checked',trustFor('release'),Number(process.env.GITHUB_RUN_NUMBER))
+          JS
       - name: 创建 GitHub 正式版
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-$GITHUB_RUN_NUMBER" BiliDG-Windows-x64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "直播互动 · Windows x64 · 第 $GITHUB_RUN_NUMBER 版" --generate-notes
+        run: gh release create "build-$GITHUB_RUN_NUMBER" BiliDG-Windows-x64.zip release.sig --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "直播互动 · Windows x64 · 第 $GITHUB_RUN_NUMBER 版" --generate-notes

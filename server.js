@@ -1,7 +1,13 @@
 import { updater } from "./update.js";
 import { createHash } from "node:crypto";
 import { catalog, widgetFiles, failures } from "./extensions.js";
-import { modules } from "./public/schema.js";
+import {
+  modules,
+  sourceMatches,
+  normalizeEvent,
+  rememberEvent,
+  platformFor,
+} from "./public/schema.js";
 import { createJournal } from "./journal.js";
 import http from "node:http";
 import { networkInterfaces } from "node:os";
@@ -130,7 +136,9 @@ const put = (k, v) => {
 };
 let config = migrate(load("config", initial)),
   state = load("state", empty()),
-  source = "未连接",
+  sources = Object.fromEntries(
+    Object.keys(modules.platforms).map((id) => [id, "未连接"]),
+  ),
   keys = [],
   abort = new AbortController(),
   busy = 0;
@@ -166,9 +174,11 @@ const devices = Object.create(null),
   platforms = Object.create(null),
   settings = {},
   cleanup = [];
-function pluginStatus(s) {
-  source = s;
-  log(s);
+function snapshot() {
+  const source = Object.entries(sources)
+    .map(([id, text]) => modules.platforms[id].label + " · " + text)
+    .join("　");
+  return JSON.stringify({ state, logs, source, sources, keys });
 }
 for (const [category, instances] of [
   ["devices", devices],
@@ -190,7 +200,10 @@ for (const [category, instances] of [
         server,
         log,
         journal,
-        status: pluginStatus,
+        status: (s) => {
+          if (category === "platforms") sources[id] = s;
+          log(p.label + " · " + s);
+        },
         halt,
         ips,
       });
@@ -271,7 +284,8 @@ function dispatch(e, kind = "", target) {
 function matches(n, e, kind, f) {
   const d = n.data,
     trigger = modules.triggers[d.event];
-  if (!trigger || (!trigger.wildcard && e.type !== d.event)) return false;
+  if (!sourceMatches(d, e) || (!trigger.wildcard && e.type !== d.event))
+    return false;
   try {
     return (
       !trigger.match ||
@@ -288,9 +302,11 @@ function matches(n, e, kind, f) {
   }
 }
 function handleEvent(e, kind, target) {
+  e = normalizeEvent(e);
   journal.trace("event.dispatch", {
     kind,
     type: e.type,
+    platform: e.platform,
     command: e.cmd,
     count: e.count,
     price: e.price,
@@ -301,11 +317,12 @@ function handleEvent(e, kind, target) {
   if (e.type !== "popularity" && e.type !== "strength")
     journal.info("event.received", {
       type: e.type,
+      platform: e.platform,
       command: e.cmd,
       key: e.key,
       count: e.count,
     });
-  if (kind === "bili") {
+  if (e.platform === "bili") {
     const id = e.raw?.data?.msg_id;
     if (id && seen.has(id)) return;
     if (id) {
@@ -320,10 +337,11 @@ function handleEvent(e, kind, target) {
     e.deviceCount = state.device.slots.length;
   }
   if (kind !== "timer" && e.type !== "popularity") {
-    state.last = e;
+    rememberEvent(state, e);
     log(
       [
-        events[e.type] || e.type,
+        (e.platformName ? e.platformName + " · " : "") +
+          (events[e.type] || e.type),
         e.user,
         e.text || e.gift || e.value || e.cmd,
       ].join(" "),
@@ -344,7 +362,11 @@ function handleEvent(e, kind, target) {
       busy++;
       journal.scope({ run: ++callId, blueprint: f.name }, () => {
         const at = performance.now();
-        journal.info("flow.start", { node: n.id, trigger: e.type });
+        journal.info("flow.start", {
+          node: n.id,
+          trigger: e.type,
+          platform: e.platform,
+        });
         run(f, n, e, abort.signal)
           .then(() =>
             journal.info("flow.end", {
@@ -414,7 +436,7 @@ bindings();
 function flush() {
   if (!dirty) return;
   dirty = false;
-  const { last, device, devices, ...persist } = state;
+  const { last, streams, device, devices, ...persist } = state;
   try {
     put("state", persist);
   } catch (err) {
@@ -427,7 +449,7 @@ let prev = "";
 setInterval(() => {
   if (!clients.size) return;
   syncDevices();
-  const data = JSON.stringify({ state, logs, source, keys });
+  const data = snapshot();
   if (prev === data) return;
   prev = data;
   journal.trace("sse.broadcast", {
@@ -518,9 +540,7 @@ async function route(req, res) {
     if (path === "/events") {
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       clients.add(res);
-      res.write(
-        "data: " + JSON.stringify({ state, logs, source, keys }) + "\n\n",
-      );
+      res.write("data: " + snapshot() + "\n\n");
       res.on("close", () => clients.delete(res));
       return;
     }
@@ -614,6 +634,10 @@ async function route(req, res) {
       case "/update/status":
         result = updates.state;
         break;
+      case "/update/mirrors":
+        updates.setMirrors(b.mirrors);
+        result = updates.state;
+        break;
       case "/update/auto":
         updates.configure(b.auto);
         result = updates.state;
@@ -681,13 +705,19 @@ async function route(req, res) {
           journal,
           true,
         );
-        preview.last = b.e;
+        const trigger = modules.triggers[b.e.type];
+        b.e = normalizeEvent({
+          ...b.e,
+          platform: b.e.platform ?? platformFor(b.e.type),
+          family: b.e.family ?? trigger?.family,
+        });
+        rememberEvent(preview, b.e);
         for (const f of b.config.flows)
           if (f.enabled)
             for (const n of f.nodes)
               if (
                 n.type === "event" &&
-                matches(n, b.e, b.e.platform || b.e.family || "bili", f)
+                matches(n, b.e, b.e.platform || b.e.family || "local", f)
               )
                 await journal.scope(
                   { simulation: true, blueprint: f.name, run: ++callId },

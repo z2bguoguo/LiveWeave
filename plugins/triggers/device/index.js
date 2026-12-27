@@ -1,4 +1,5 @@
 export default {
+  family: "dg",
   id: "device",
   label: "DG-LAB 设备变化",
   group: "DG-LAB 设备",

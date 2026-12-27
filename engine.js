@@ -1,4 +1,4 @@
-import { manualButtons } from "./public/schema.js";
+import { manualButtons, platformFor, supports } from "./public/schema.js";
 import jsep from "jsep";
 import {
   spec,
@@ -151,6 +151,11 @@ export function validate(c) {
       )
         throw Error("节点无效");
       if (
+        n.type === "event" &&
+        !supports(platformFor(n.data.event, n.data.platform), n.data.event)
+      )
+        throw Error("事件或所属直播平台未加载，请重新选择");
+      if (
         n.type === "device" &&
         (!Object.hasOwn(peripherals, n.data.family) ||
           !Object.hasOwn(peripherals[n.data.family].actions, n.data.action))
@@ -184,6 +189,7 @@ export const empty = () => ({
   visible: {},
   labels: {},
   last: {},
+  streams: {},
   device: {},
   devices: { dg: {} },
 });

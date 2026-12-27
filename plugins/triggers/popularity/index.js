@@ -1,4 +1,5 @@
 export default {
+  source: "live",
   id: "popularity",
   label: "人气",
   group: "直播状态",

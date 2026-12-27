@@ -146,7 +146,7 @@ test("更新包校验和启动时版本选择", (t) => {
     "update.js",
   ])
     writeFileSync(join(next, file), "");
-  assert.equal(selectBuild(root), next);
+  assert.equal(selectBuild(root), root, "不能启用未签名的暂存版本");
 });
 import { fieldHelp, optionHelp } from "../help.js";
 import { peripherals, functionNames, manualButtons } from "../public/schema.js";

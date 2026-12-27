@@ -1,4 +1,5 @@
 export default {
+  source: "live",
   wildcard: true,
   id: "any",
   label: "全部直播事件",

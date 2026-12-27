@@ -638,10 +638,10 @@ pre {
   color: #e9eaf5;
 }
 .nodeMenu.grouped {
-  width: 448px;
+  width: min(604px, 94vw);
 }
 .nodeMenu.grouped .menuBody {
-  grid-template-columns: 122px 143px 1fr;
+  grid-template-columns: 122px 155px 143px 1fr;
 }
 .grouped .menuBody > div:nth-child(2) {
   border-right: 1px solid #353a4b;
@@ -685,6 +685,8 @@ pre {
   padding: 4px 8px;
 }
 .versionBox {
+  max-height: calc(100vh - 90px);
+  overflow: auto;
   position: absolute;
   top: 36px;
   left: 0;
