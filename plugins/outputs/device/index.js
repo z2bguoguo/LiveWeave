@@ -11,9 +11,9 @@ export default {
     wave: "BUBBLE",
   },
   ports: ["next"],
-  hint: "选择外设与操作。普通控制需要先在外设页授权；急停会归零并锁定当前设备，结束这条执行线。",
+  hint: "选择外设与操作。普通控制需要先在外设页授权；急停会锁定本地输出并请求设备停止，结束这条执行线。",
   order: 20,
-  async run({ d, output, signal, n, peripherals, inputFields, readInput }) {
+  async run({ c, d, output, signal, n, peripherals, inputFields, readInput }) {
     const op = { family: d.family, action: d.action };
     for (const key of inputFields(n.type, d).slice(2)) {
       const field = peripherals[d.family].fields?.[key];
@@ -23,7 +23,7 @@ export default {
           ? Number(value)
           : value;
     }
-    await output("device", op, signal);
+    await output("device", op, signal, c.devices?.[d.family]);
     if (d.action === "急停") return false;
   },
 };

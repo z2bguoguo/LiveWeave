@@ -254,7 +254,7 @@ function halt(preserveBLE = false) {
       : "已锁定 DG-LAB 并取消等待任务",
   );
 }
-function output(k, v, signal) {
+function output(k, v, signal, initialDevice) {
   journal.trace("flow.output", {
     kind: k,
     delay: k === "delay" ? v : undefined,
@@ -264,7 +264,7 @@ function output(k, v, signal) {
   if (k === "device") {
     const driver = devices[v.family];
     if (!driver?.execute) throw Error("外设插件不可用");
-    const result = driver.execute(v, signal);
+    const result = driver.execute(v, signal, initialDevice ?? null);
     if (result?.then) return result.then(syncDevices);
     syncDevices();
   }
@@ -703,7 +703,7 @@ async function route(req, res) {
                     v.action +
                     " " +
                     (v.channel || "") +
-                    (v.value ?? "")
+                    (v.value ?? v.commandId ?? v.gameIndex ?? "")
                   : typeof v === "object"
                     ? v.id
                     : String(v)),

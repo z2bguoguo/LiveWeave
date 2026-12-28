@@ -96,6 +96,13 @@ export async function discover(root) {
             ),
           ),
         );
+        if (category === "devices") {
+          const panel = join(dir, entry.name, "panel.js");
+          if (existsSync(panel)) {
+            descriptor.panelUrl = "/device-panel/" + p.id + ".js";
+            widgetFiles.set(descriptor.panelUrl, readFileSync(panel));
+          }
+        }
         install(category, p);
         if (category === "widgets")
           widgetFiles.set("/widget/" + p.id + ".js", readFileSync(file));

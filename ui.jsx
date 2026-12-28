@@ -1781,8 +1781,10 @@ function Connect({ info, live }) {
     </main>
   );
 }
+const devicePanels = new Map();
 function Peripherals({ info, live, sounds, setSounds }) {
   const [id, select] = use(Object.keys(peripherals)[0] || "audio");
+  const DevicePanel = devicePanels.get(id);
   return (
     <main className="split">
       <aside>
@@ -1811,6 +1813,10 @@ function Peripherals({ info, live, sounds, setSounds }) {
       <div className="scroll peripherals">
         {id === "audio" ? (
           <SoundLibrary sounds={sounds} set={setSounds} api={api} />
+        ) : DevicePanel ? (
+          <DevicePanel key={id} live={live} api={api} info={info} />
+        ) : peripherals[id]?.panelUrl ? (
+          <p>外设面板加载失败，请检查插件文件。</p>
         ) : (
           id !== "dg" && (
             <PluginPanel
@@ -2467,6 +2473,19 @@ fetch("/init")
       install(p.category, p);
       if (["logic", "outputs"].includes(p.category)) nodeTypes[p.id] = Block;
     }
+    if (location.pathname !== "/overlay")
+      await Promise.all(
+        info.catalog
+          .filter((p) => p.category === "devices" && p.panelUrl)
+          .map(async (p) => {
+            try {
+              const module = await import(p.panelUrl);
+              devicePanels.set(p.id, module.default(React));
+            } catch {
+              info.failures.push(p.tag);
+            }
+          }),
+      );
     const widgets = await Promise.all(
       info.catalog
         .filter((p) => p.category === "widgets")

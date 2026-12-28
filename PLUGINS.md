@@ -71,6 +71,10 @@ export default {
 
 通用连接面板读取 settings，每个键包含 label、type、default。type 为 password 的值不写入连接配置，插件应自行在断开时清除。专用面板 JSX 随源码构建，普通扩展用声明式字段即可。
 
+### 独立设备面板
+
+外设目录可附带 `panel.js`，参见[役次元面板](plugins/devices/yokonex/panel.js)。管理页启动时会加载该文件并调用默认导出的工厂函数，传入 React，返回的组件接收 api、info、live。面板应使用浏览器可直接加载的 JavaScript，避免 Node 依赖、JSX 和任何凭据。未提供面板时继续使用通用设置表单。服务端实例可通过 routes 对象注册本机 POST 接口，路径应带上设备编号以防重名。execute 的第三个参数是本条蓝图启动时的设备状态，可用来核对授权是否已变化。
+
 ## 添加控件
 
 `plugins/widgets/badge/index.js`
