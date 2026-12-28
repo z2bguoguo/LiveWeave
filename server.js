@@ -134,8 +134,12 @@ const put = (k, v) => {
     ms: +(performance.now() - start).toFixed(3),
   });
 };
+// SQLite records only durable values. Never restore a previous device session.
+function persistentState({ v = {}, lists = {}, visible = {}, labels = {} }) {
+  return { v, lists, visible, labels };
+}
 let config = migrate(load("config", initial)),
-  state = load("state", empty()),
+  state = { ...empty(), ...persistentState(load("state", {})) },
   sources = Object.fromEntries(
     Object.keys(modules.platforms).map((id) => [id, "未连接"]),
   ),
@@ -175,6 +179,8 @@ const devices = Object.create(null),
   settings = {},
   cleanup = [];
 function snapshot() {
+  // The initial SSE message is sent before the periodic publisher runs.
+  syncDevices();
   const source = Object.entries(sources)
     .map(([id, text]) => modules.platforms[id].label + " · " + text)
     .join("　");
@@ -436,9 +442,8 @@ bindings();
 function flush() {
   if (!dirty) return;
   dirty = false;
-  const { last, streams, device, devices, ...persist } = state;
   try {
-    put("state", persist);
+    put("state", persistentState(state));
   } catch (err) {
     journal.fail("sqlite.error", { code: err.code });
     log(err.message);
@@ -448,7 +453,6 @@ setInterval(flush, 500);
 let prev = "";
 setInterval(() => {
   if (!clients.size) return;
-  syncDevices();
   const data = snapshot();
   if (prev === data) return;
   prev = data;
@@ -480,6 +484,8 @@ async function route(req, res) {
   )
     return res.writeHead(403).end();
   const path = req.url.split("?")[0];
+  if (path === "/favicon.ico" && ["GET", "HEAD"].includes(req.method))
+    return res.writeHead(204).end();
   const start = performance.now();
   const endpoint =
     /^\/[a-z./]+$/.test(path) && path.length < 40 ? path : "unknown";

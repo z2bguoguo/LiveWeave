@@ -2223,7 +2223,15 @@ function App({ info }) {
     effects(ev, overlay, toast);
     ev.onopen = () => network(true);
     ev.onerror = () => network(false);
-    ev.onmessage = (e) => update(JSON.parse(e.data));
+    ev.onmessage = (e) => {
+      const frame = JSON.parse(e.data);
+      // Older servers may send only persisted fields on the first connection.
+      const state = { ...empty(), ...frame.state };
+      const dg = frame.state?.devices?.dg ?? frame.state?.device ?? {};
+      state.device = dg;
+      state.devices = { ...state.devices, dg };
+      update({ ...frame, state });
+    };
     if (overlay)
       ev.addEventListener("config", async () =>
         dispatch({
@@ -2291,7 +2299,8 @@ function App({ info }) {
     return () => window.removeEventListener("keydown", key, true);
   });
   if (overlay) return <Stage c={c} state={live.state} scale={screenScale(c)} />;
-  const d = live.state.devices?.dg || live.state.device;
+  const d = live.state.device;
+  const levels = Array.isArray(d.levels) ? d.levels.join("/") : "—";
   async function store() {
     validate(c);
     await api("save", c);
@@ -2435,12 +2444,12 @@ function App({ info }) {
         <span>直播 · {live.source}</span>
         <span>
           {d.bleSession
-            ? "DG-LAB 蓝牙已授权 · A/B " + d.levels.join("/")
+            ? "DG-LAB 蓝牙已授权 · A/B " + levels
             : d.until > now
               ? "DG-LAB 已授权 " +
                 Math.ceil((d.until - now) / 1000) +
                 " 秒  A/B " +
-                d.levels.join("/")
+                levels
               : "DG-LAB 已锁定"}
         </span>
         {demo && <button onClick={() => preview(null)}>模拟预览 ×</button>}
