@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef, useLayoutEffect } from "react";
 import { modules } from "./public/schema.js";
+import { RegionEditor } from "./region.jsx";
 export const views = new Map();
 export function NoticeLayer({ w, c, preview, children, ...attrs }) {
   const [queue, set] = useState([]),
@@ -57,6 +58,7 @@ export function NoticeLayer({ w, c, preview, children, ...attrs }) {
   );
 }
 function PluginSelect({ field, path, api, value, change }) {
+  const [manual, edit] = useState(false);
   const [rows, setRows] = useState(field.options || []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -87,19 +89,35 @@ function PluginSelect({ field, path, api, value, change }) {
         <label style={{ flex: 1, minWidth: 0 }}>
           {field.label}
           <select
-            value={value}
-            onChange={(e) => change(e.target.value)}
+            value={
+              field.editable &&
+              (manual || !rows.some((row) => row.value === String(value)))
+                ? "__manual"
+                : value
+            }
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "__manual") {
+                edit(true);
+                return;
+              }
+              edit(false);
+              change(v);
+            }}
             disabled={busy}
           >
             {field.placeholder && <option value="">{field.placeholder}</option>}
-            {value && !rows.some((row) => row.value === value) && (
-              <option value={value}>{value}（请刷新确认）</option>
-            )}
+            {!field.editable &&
+              value &&
+              !rows.some((row) => row.value === String(value)) && (
+                <option value={value}>{value}（请刷新确认）</option>
+              )}
             {rows.map((row) => (
               <option key={row.value} value={row.value}>
                 {row.label}
               </option>
             ))}
+            {field.editable && <option value="__manual">自定义输入</option>}
           </select>
         </label>
         {field.refresh && (
@@ -108,6 +126,16 @@ function PluginSelect({ field, path, api, value, change }) {
           </button>
         )}
       </div>
+      {field.editable &&
+        (manual || !rows.some((row) => row.value === String(value))) && (
+          <input
+            aria-label={field.label + " 自定义"}
+            type={field.type || "text"}
+            value={value}
+            step="any"
+            onChange={(e) => change(e.target.value)}
+          />
+        )}
       {error && <small role="alert">{error}</small>}
     </div>
   );
@@ -124,7 +152,12 @@ export function PluginPanel({ category, id, api, info, live }) {
     })),
     [message, status] = useState(""),
     [busy, wait] = useState(false);
-  async function run(action) {
+  const [editing, open] = useState(false);
+  const regionKey = Object.keys(p.settings || {}).find(
+    (k) => p.settings[k].region,
+  );
+  async function run(action, valuesOverride = values, propagate = false) {
+    const values = valuesOverride;
     wait(true);
     try {
       await api("plugin/" + action, {
@@ -142,6 +175,7 @@ export function PluginPanel({ category, id, api, info, live }) {
       status(action === "connect" ? "连接请求已完成" : "已断开");
     } catch (e) {
       status(e.message);
+      if (propagate) throw e;
     } finally {
       wait(false);
     }
@@ -151,28 +185,69 @@ export function PluginPanel({ category, id, api, info, live }) {
     <article className="modulePanel">
       <h2>{p.label}</h2>
       <p>{p.description}</p>
-      {Object.entries(p.settings || {}).map(([k, f]) =>
-        f.refresh || Array.isArray(f.options) ? (
-          <PluginSelect
-            key={k}
-            field={f}
-            api={api}
-            path={`plugin/options/${category}/${id}/${k}`}
-            value={values[k] ?? ""}
-            change={(value) => set((old) => ({ ...old, [k]: value }))}
-          />
-        ) : (
-          <label key={k}>
-            {f.label}
-            <input
-              type={f.type || "text"}
-              autoComplete="off"
-              value={values[k] ?? ""}
-              onChange={(e) => set({ ...values, [k]: e.target.value })}
-            />
-          </label>
-        ),
+      {regionKey && (
+        <div className="line" style={{ flexWrap: "wrap" }}>
+          <button
+            className="purple"
+            disabled={busy}
+            onClick={() => run("connect")}
+          >
+            {state.connected ? "重新连接" : "连接采集"}
+          </button>
+          <button
+            disabled={!state.connected || busy}
+            onClick={() => open(true)}
+          >
+            可视化调整
+          </button>
+          <span>{state.state || message}</span>
+          {state.connected && (
+            <button onClick={() => run("disconnect")}>断开采集</button>
+          )}
+        </div>
       )}
+      {regionKey && editing && (
+        <RegionEditor
+          key={regionKey}
+          api={api}
+          path={`plugin/preview/${category}/${id}`}
+          spec={p.settings[regionKey].region}
+          profile={regionKey}
+          values={values}
+          close={() => open(false)}
+          apply={(next) => run("connect", next, true)}
+        />
+      )}
+      {Object.entries(p.settings || {})
+        .filter(
+          ([, f]) =>
+            !f.when ||
+            Object.entries(f.when).every(
+              ([name, want]) => values[name] === want,
+            ),
+        )
+        .map(([k, f]) =>
+          f.refresh || Array.isArray(f.options) ? (
+            <PluginSelect
+              key={k}
+              field={f}
+              api={api}
+              path={`plugin/options/${category}/${id}/${k}`}
+              value={values[k] ?? ""}
+              change={(value) => set((old) => ({ ...old, [k]: value }))}
+            />
+          ) : (
+            <label key={k}>
+              {f.label}
+              <input
+                type={f.type || "text"}
+                autoComplete="off"
+                value={values[k] ?? ""}
+                onChange={(e) => set({ ...values, [k]: e.target.value })}
+              />
+            </label>
+          ),
+        )}
       <div className="line">
         <button
           className="purple"
