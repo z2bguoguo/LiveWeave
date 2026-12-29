@@ -30,52 +30,23 @@ jobs:
         with:
           path: docs/.vitepress/dist
   publish:
-    name: 发布到 GitHub Pages
+    name: 更新 GitHub Pages 静态分支
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: https://z2bguoguo.github.io/LiveWeave/
     steps:
-      - name: 检查 Pages 来源
-        id: source
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          endpoint="repos/$GITHUB_REPOSITORY/pages"
-          if ! gh api "$endpoint" > "$RUNNER_TEMP/pages.json"; then
-            grep -q 'Not Found' "$RUNNER_TEMP/pages.json" || exit 1
-            if ! gh api --method POST "$endpoint" -f build_type=workflow > "$RUNNER_TEMP/pages.json"; then
-              echo "::warning::请在仓库 Settings → Pages 选择 GitHub Actions，然后重新运行文档工作流。静态站点将保留在 gh-pages 分支。"
-              echo "mode=unconfigured" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          fi
-          mode=$(jq -r '.build_type' "$RUNNER_TEMP/pages.json")
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          jq '{build_type,html_url,source}' "$RUNNER_TEMP/pages.json"
-      - uses: actions/deploy-pages@v4
-        if: steps.source.outputs.mode == 'workflow'
       - uses: actions/checkout@v4
-        if: steps.source.outputs.mode != 'workflow'
         with:
           ref: gh-pages
           path: site
       - uses: actions/download-artifact@v4
-        if: steps.source.outputs.mode != 'workflow'
         with:
           name: github-pages
           path: artifact
-      - name: 同步静态站点分支
-        if: steps.source.outputs.mode != 'workflow'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MODE: ${{ steps.source.outputs.mode }}
+      - name: 同步经过检查的站点
         run: |
           mkdir rendered
           tar -xf artifact/artifact.tar -C rendered
@@ -87,9 +58,21 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "更新 LiveWeave 站点 $GITHUB_SHA"
+            git commit -qm "更新 LiveWeave 文档 $GITHUB_SHA"
             git push origin HEAD:gh-pages
           fi
-          if [ "$MODE" = legacy ]; then
-            gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
-          fi
+      - name: 请求 GitHub Pages 构建并核对版本
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/pages/builds"
+          sha=$(git -C site rev-parse HEAD)
+          gh api --method POST "$endpoint" --silent
+          for attempt in {1..30}; do
+            read -r revision status < <(gh api "$endpoint/latest" --jq '[.commit,.status] | @tsv')
+            echo "$revision $status"
+            if [[ "$revision" == "$sha" && "$status" == built ]]; then exit 0; fi
+            if [[ "$revision" == "$sha" && "$status" == errored ]]; then exit 1; fi
+            sleep 6
+          done
+          exit 1
