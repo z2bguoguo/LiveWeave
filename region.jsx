@@ -227,7 +227,7 @@ export function RegionEditor({
   return (
     <dialog
       ref={dialog}
-      aria-label="可视化调整"
+      aria-label={spec.label || "可视化调整"}
       onCancel={(e) => {
         e.preventDefault();
         if (!saving) close();
@@ -244,7 +244,8 @@ export function RegionEditor({
     >
       <div className="line" style={{ flexWrap: "wrap" }}>
         <h2>
-          可视化调整　{paused ? "已定格" : frame ? "实时预览" : "等待画面"}
+          {spec.label || "可视化调整"}　
+          {paused ? "已定格" : frame ? "实时预览" : "等待画面"}
         </h2>
         <button
           className="purple"

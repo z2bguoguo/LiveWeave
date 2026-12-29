@@ -153,8 +153,12 @@ export function PluginPanel({ category, id, api, info, live }) {
     [message, status] = useState(""),
     [busy, wait] = useState(false);
   const [editing, open] = useState(false);
-  const regionKey = Object.keys(p.settings || {}).find(
-    (k) => p.settings[k].region,
+  const regions = Object.keys(p.settings || {}).filter(
+    (k) =>
+      p.settings[k].region &&
+      Object.entries(p.settings[k].when || {}).every(
+        ([name, want]) => values[name] === want,
+      ),
   );
   async function run(action, valuesOverride = values, propagate = false) {
     const values = valuesOverride;
@@ -185,7 +189,7 @@ export function PluginPanel({ category, id, api, info, live }) {
     <article className="modulePanel">
       <h2>{p.label}</h2>
       <p>{p.description}</p>
-      {regionKey && (
+      {regions.length > 0 && (
         <div className="line" style={{ flexWrap: "wrap" }}>
           <button
             className="purple"
@@ -194,25 +198,28 @@ export function PluginPanel({ category, id, api, info, live }) {
           >
             {state.connected ? "重新连接" : "连接采集"}
           </button>
-          <button
-            disabled={!state.connected || busy}
-            onClick={() => open(true)}
-          >
-            可视化调整
-          </button>
+          {regions.map((k) => (
+            <button
+              key={k}
+              disabled={!state.connected || busy}
+              onClick={() => open(k)}
+            >
+              {p.settings[k].region.label || "可视化调整"}
+            </button>
+          ))}
           <span>{state.state || message}</span>
           {state.connected && (
             <button onClick={() => run("disconnect")}>断开采集</button>
           )}
         </div>
       )}
-      {regionKey && editing && (
+      {editing && regions.includes(editing) && (
         <RegionEditor
-          key={regionKey}
+          key={editing}
           api={api}
           path={`plugin/preview/${category}/${id}`}
-          spec={p.settings[regionKey].region}
-          profile={regionKey}
+          spec={p.settings[editing].region}
+          profile={editing}
           values={values}
           close={() => open(false)}
           apply={(next) => run("connect", next, true)}

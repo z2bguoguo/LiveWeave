@@ -82,7 +82,7 @@ jobs:
           }
           $stage = Join-Path $env:RUNNER_TEMP 'bilizzzplugin'
           [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $stage)
-          $tags = @('devices/healthbar','triggers/barDamage','triggers/barHeal','triggers/barChange','triggers/barLow','triggers/barEmpty')
+          $tags = @('devices/healthbar','triggers/barDamage','triggers/barHeal','triggers/barChange','triggers/barLow','triggers/barEmpty','triggers/zzzSwitch')
           foreach ($path in $tags) {
             $source = Join-Path $stage "plugins/$path"
             $dest = "release/plugins/$path"
