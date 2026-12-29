@@ -1,0 +1,1 @@
+import{_ as e,o as a,c as o,a2 as r}from"./chunks/framework.DIJaI3IJ.js";const u=JSON.parse('{"title":"游戏采集与校准","description":"","frontmatter":{},"headers":[],"relativePath":"game.md","filePath":"game.md"}'),d={name:"game.md"};function i(l,t,c,n,h,s){return a(),o("div",null,[...t[0]||(t[0]=[r("",15)])])}const m=e(d,[["render",i]]);export{u as __pageData,m as default};

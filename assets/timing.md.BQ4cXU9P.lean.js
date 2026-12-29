@@ -1,0 +1,1 @@
+import{_ as a,o as e,c as d,a2 as i}from"./chunks/framework.DIJaI3IJ.js";const p=JSON.parse('{"title":"定时、循环与时间曲线","description":"","frontmatter":{},"headers":[],"relativePath":"timing.md","filePath":"timing.md"}'),r={name:"timing.md"};function l(o,t,n,h,c,s){return e(),d("div",null,[...t[0]||(t[0]=[i("",11)])])}const m=a(r,[["render",l]]);export{p as __pageData,m as default};

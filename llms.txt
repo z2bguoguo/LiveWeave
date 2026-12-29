@@ -1,0 +1,48 @@
+# LiveWeave
+
+> Local visual automation for Bilibili live events, game capture and OBS overlays. The dashboard uses Chinese labels.
+
+## Project
+
+- [Repository](https://github.com/z2bguoguo/LiveWeave)
+- [AI code map](https://github.com/z2bguoguo/LiveWeave/blob/main/llm.md)
+- [Contributing](https://github.com/z2bguoguo/LiveWeave/blob/main/CONTRIBUTING.md)
+- [Full text](https://z2bguoguo.github.io/LiveWeave/llms-full.txt)
+
+## 简体中文
+
+- [安装与首次运行](https://z2bguoguo.github.io/LiveWeave/start.md)
+- [连接哔哩哔哩](https://z2bguoguo.github.io/LiveWeave/live.md)
+- [四个蓝图配方](https://z2bguoguo.github.io/LiveWeave/recipes.md)
+- [节点、连线与快捷键](https://z2bguoguo.github.io/LiveWeave/blueprints.md)
+- [触发器与字段参考](https://z2bguoguo.github.io/LiveWeave/events.md)
+- [变量、条件与运算](https://z2bguoguo.github.io/LiveWeave/variables.md)
+- [定时、循环与时间曲线](https://z2bguoguo.github.io/LiveWeave/timing.md)
+- [展示设计与 OBS](https://z2bguoguo.github.io/LiveWeave/overlay.md)
+- [队列与列表滚动](https://z2bguoguo.github.io/LiveWeave/lists.md)
+- [通知弹窗与音效](https://z2bguoguo.github.io/LiveWeave/notifications.md)
+- [游戏采集与校准](https://z2bguoguo.github.io/LiveWeave/game.md)
+- [外设与插件安装](https://z2bguoguo.github.io/LiveWeave/plugins.md)
+- [编写插件](https://z2bguoguo.github.io/LiveWeave/develop.md)
+- [数据、更新与验签](https://z2bguoguo.github.io/LiveWeave/maintenance.md)
+- [故障排查](https://z2bguoguo.github.io/LiveWeave/faq.md)
+- [参与贡献](https://z2bguoguo.github.io/LiveWeave/contribute.md)
+
+## English
+
+- [Your first run](https://z2bguoguo.github.io/LiveWeave/en/start.md)
+- [Connect Bilibili](https://z2bguoguo.github.io/LiveWeave/en/live.md)
+- [Four recipes](https://z2bguoguo.github.io/LiveWeave/en/recipes.md)
+- [Wiring and shortcuts](https://z2bguoguo.github.io/LiveWeave/en/blueprints.md)
+- [Events and fields](https://z2bguoguo.github.io/LiveWeave/en/events.md)
+- [Variables and logic](https://z2bguoguo.github.io/LiveWeave/en/variables.md)
+- [Timers, loops and curves](https://z2bguoguo.github.io/LiveWeave/en/timing.md)
+- [Canvas and OBS](https://z2bguoguo.github.io/LiveWeave/en/overlay.md)
+- [Queues and scrolling](https://z2bguoguo.github.io/LiveWeave/en/lists.md)
+- [Alerts and audio](https://z2bguoguo.github.io/LiveWeave/en/notifications.md)
+- [Game capture](https://z2bguoguo.github.io/LiveWeave/en/game.md)
+- [Devices and plugins](https://z2bguoguo.github.io/LiveWeave/en/plugins.md)
+- [Write a plugin](https://z2bguoguo.github.io/LiveWeave/en/develop.md)
+- [Data and verification](https://z2bguoguo.github.io/LiveWeave/en/maintenance.md)
+- [Troubleshooting](https://z2bguoguo.github.io/LiveWeave/en/faq.md)
+- [Contribute](https://z2bguoguo.github.io/LiveWeave/en/contribute.md)

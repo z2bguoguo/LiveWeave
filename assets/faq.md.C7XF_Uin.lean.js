@@ -1,0 +1,1 @@
+import{_ as a,o as e,c as r,a2 as i}from"./chunks/framework.DIJaI3IJ.js";const _=JSON.parse('{"title":"故障排查","description":"","frontmatter":{},"headers":[],"relativePath":"faq.md","filePath":"faq.md"}'),l={name:"faq.md"};function d(o,t,h,n,s,c){return e(),r("div",null,[...t[0]||(t[0]=[i("",13)])])}const f=a(l,[["render",d]]);export{_ as __pageData,f as default};

@@ -1,0 +1,1 @@
+import{_ as a,o as e,c as d,a2 as r}from"./chunks/framework.DIJaI3IJ.js";const _=JSON.parse('{"title":"连接哔哩哔哩","description":"","frontmatter":{},"headers":[],"relativePath":"live.md","filePath":"live.md"}'),l={name:"live.md"};function o(i,t,h,n,s,c){return e(),d("div",null,[...t[0]||(t[0]=[r("",12)])])}const m=a(l,[["render",o]]);export{_ as __pageData,m as default};

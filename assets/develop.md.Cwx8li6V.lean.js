@@ -1,0 +1,1 @@
+import{_ as i,o as a,c as e,a2 as t}from"./chunks/framework.DIJaI3IJ.js";const E=JSON.parse('{"title":"编写插件","description":"","frontmatter":{},"headers":[],"relativePath":"develop.md","filePath":"develop.md"}'),n={name:"develop.md"};function l(h,s,d,p,k,o){return a(),e("div",null,[...s[0]||(s[0]=[t("",12)])])}const c=i(n,[["render",l]]);export{E as __pageData,c as default};

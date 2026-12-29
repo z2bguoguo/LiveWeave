@@ -1,0 +1,1297 @@
+Source: https://z2bguoguo.github.io/LiveWeave/start.html
+
+# 安装与首次运行
+
+**目标**　先让「星野」出现在模拟队列里。全程不需要直播账号、游戏或外设。
+
+## 选择安装包
+
+从 [GitHub Releases](https://github.com/z2bguoguo/LiveWeave/releases/latest) 下载 `BiliDG-Windows-x64.zip`。这是 LiveWeave 便携版沿用的文件名。Source code 压缩包面向开发者，不能直接双击启动。已有实例请先看[备份与迁移](https://z2bguoguo.github.io/LiveWeave/maintenance.html)。
+
+1. 在 Windows x64 上将整个压缩包解压到可写目录，例如 `D:\LiveWeave`。不要只拖出启动脚本。
+2. 双击 `start.cmd`。脚本使用同目录的 Node.js 运行时。保留终端，等待本机地址出现。
+3. 打开 [管理页](http://127.0.0.1:17861/)。若改过端口，以下所有本机地址都用终端给出的端口。
+4. 首次进入会看到「弹幕排队」。已有数据时会恢复上次保存的配置，不要为找示例而删除数据库。
+
+## 用一条弹幕验证流程
+
+在「蓝图」确认流程已启用，点「模拟运行」。默认样例可直接使用，也可以在测试框填入以下事件。
+
+```json
+{"type":"chat","platform":"bili","user":"星野","uid":"101","text":"我要排队","raw":{}}
+```
+
+1. 点「运行测试」。检查返回的 `preview.lists.queue` 最后一行，用户名应为星野，`preview.v.total` 比原值多 1。
+2. 点击「预览展示页」，确认序号和内容可见。把弹幕改成「晚上好」再测，初始蓝图不应新增行。
+3. 退出模拟预览。两次测试分别从当前真实状态的副本开始，真实列表不会因模拟而累积。若还有其他已启用的匹配蓝图，它们也会参与测试。
+
+::: tip 为什么 OBS 没有变化？
+模拟预览只在管理页显示。若要让 OBS 看到真实变化，可以用[手动按钮](https://z2bguoguo.github.io/LiveWeave/blueprints.html)接入队动作，保存后从运行台点击，或连接直播间。
+:::
+
+## 认识五个工作区
+
+| 工作区 | 第一件事 |
+| --- | --- |
+| 蓝图 | 拖入节点，连接执行线与数据线，模拟验证 |
+| 展示设计 | 设定分辨率、摆放图层，绑定变量 |
+| 直播连接 | 选择平台、房间和登录方式 |
+| 外设 | 连接可选的本地服务或采集插件 |
+| 运行台 | 查看真实事件、变量、队列与日志 |
+
+按 Ctrl+S 保存。修改蓝图后，运行中的旧任务会中止，定时器会重新计时。请在开播前完成调整。
+
+## 接入直播软件
+
+在 OBS 添加浏览器源，URL 使用 `http://127.0.0.1:17861/overlay`，尺寸先设 1920 × 1080。预览正常后再配置[直播连接](https://z2bguoguo.github.io/LiveWeave/live.html)。透明画面没有内容时，用一个固定文本图层区分「没有事件」和「页面没有载入」。
+
+结束时先断开连接，再在终端按 Ctrl+C。重新启动仍从原目录运行脚本。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/live.html
+
+# 连接哔哩哔哩
+
+内置平台编号是 `bili`。一个事件节点绑定一个来源。网页和开放平台是同一平台的两种接入方式，只有当前连接实际提供的事件和字段可用。
+
+## 按手头的凭据选择
+
+| 方式 | 需要准备 | 使用条件 |
+| --- | --- | --- |
+| B 站官方网页登录 | 房间号、本人账号、Edge 或 Chrome | 没有开发者凭据时推荐 |
+| 游客 | 房间号 | 快速检查连通性，可能缺少用户名或被限制 |
+| 手动填写 Cookie | 房间号、本人的有效登录信息 | 仅在可信本机操作，不要粘贴到日志或蓝图 |
+| 直播开放平台 | 项目 ID、主播身份码、Access Key ID 与 Secret | 使用已获授权的应用和主播身份 |
+
+## 网页弹幕
+
+1. 打开「直播连接」，选择「网页弹幕 · 无需开发者 Token」。在「直播间号」填写数字房间号，避免粘贴整条分享链接。
+2. 选择「B 站官方网页登录」，点「打开 B 站官方登录页」。在独立浏览器窗口自行完成登录与人机验证，管理页保持打开。
+3. 成功后独立窗口关闭。若提前填了房间号，会尝试连接。仅看到「已登录」时，仍要核对连接状态。
+4. 在运行台对照一条新弹幕的用户名、内容和时间。需要切换账号时用「退出本地登录」，再重新登录。
+
+访客方式自动获取访客标识。若游客能连接但缺字段，先换网页登录做对照。网页登录状态只在本次进程有效；重启后重新登录。不要在直播中采集登录窗口或桌面通知。
+
+## 直播开放平台
+
+在「直播连接」切换到「直播开放平台」。项目 ID 与密钥来自同一应用，主播身份码对应本次直播。填写四项后连接。身份码和直播间号不能互换。不要将密钥写入模拟事件。
+
+测试先选弹幕，再试你需要的特定事件。收到弹幕只说明消息链路工作，不能证明礼物、进房或头像等字段都存在。需要诊断时查看[事件字段](https://z2bguoguo.github.io/LiveWeave/events.html)。
+
+## 已连接却没有动作
+
+先看运行台是否出现新消息。若有，检查蓝图启用状态、事件来源、关键词和保存状态。若没有，核对房间号及登录状态，再查[连接日志](https://z2bguoguo.github.io/LiveWeave/faq.html)。重新连接不用于补发离线期间的消息。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/recipes.html
+
+# 四个蓝图配方
+
+先在新蓝图中做实验。以下每个步骤都区分**白色执行线**和**蓝色数据线**。需要连续执行多个动作时，依次串接它们。
+
+## 1 · 弹幕排队，按键叫号
+
+1. 在「展示设计」放置列表，组件名设为 `waiting`，列表变量选 `queue`。行模板依次插入「序号」、空格、「本行 · 用户名」、空格、「本行 · 内容」。
+2. 在蓝图选择哔哩哔哩的「弹幕」。添加「运算 / 比较」，运算选「包含」，把弹幕内容接左值，右值填字符串 `"排队"`。
+3. 弹幕执行线接「条件分支」，比较结果接条件。「是」接「列表入队」，列表名 `queue`，模板插入弹幕内容。行数填 0 表示不限。若保留了默认排队蓝图，请先停用其中一份，避免重复。
+4. 另建「快捷键」事件，如 Ctrl+Alt+J，执行线接「列表操作」，方法选「移除首行」，仍然操作 `queue`。保存，确保焦点在管理页且不在输入框。
+5. 连续加入两人后按键，第二人应成为第一行。若还需要累计参与人次，在入队后接「累加变量」。剩余人数另用「列表长度」读取。
+
+## 2 · 礼物目标与达成通知
+
+在展示设计放一个进度条，最大值 100，内容绑定全局变量「花朵」，再添加名为 `goal` 的通知弹窗。
+
+- 「礼物」的礼物名称接比较节点，判断是否等于 `"小花"`。把结果送进条件分支。
+- 「是」端先用「本次局部变量」记录累加前的值为「之前」，数值接「读取变量 → 花朵」。再接「累加变量 → 花朵」，把礼物数量接到数值端口。
+- 第二个分支判断 `local.之前 < 100 && v.花朵 >= 100`。用变量选择器插入两个变量即可。「是」接「通知弹窗 → goal」。这样从 99 到 101 会提示，后续到 102 不会重复。
+- 用下面事件模拟。起始为零时进度应增加 2；另一次把数量改成 100 可检查通知指令。模拟不会实际播放。
+
+```json
+{"platform":"bili","type":"gift","user":"星野","gift":"小花","count":2,"price":100,"raw":{}}
+```
+
+## 3 · 定时轮播两条公告
+
+设计两个文本组件 `a` 和 `b`。「定时触发器」设重复、10000 毫秒，依次连接「累加变量 → 次数，数值 1」、两个「组件显隐」。第一个条件填 `v.次数 % 2 == 1`，第二个填 `v.次数 % 2 == 0`。第一次触发后只显示 a，下一次只显示 b。第一次计时前两者可能都可见，可用单独的手动按钮设置初始显隐。
+
+## 4 · 用时间曲线驱动进度条
+
+进度条最大值设 100，内容绑定全局变量「节奏」。手动按钮接「时间曲线」，三个点为 (0,0)、(1500,100)、(3000,0)，帧率 20，插值选平滑。把「每帧执行」接「写入变量 → 节奏」，「触发值」接数值。将「完成」接输出日志。保存后从运行台点击一次，应看到进度先升后降，最后只记录一次完成。页面按状态刷新节奏显示，曲线帧率不等于 OBS 帧率。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/blueprints.html
+
+# 节点、连线与快捷键
+
+蓝图由事件、逻辑与运算、执行输出三类节点组成。一次触发可以改变多项状态。先接执行路径，再为每个动作连接数值，最容易看出缺了哪一步。
+
+## 读懂连线
+
+| 标记 | 含义 | 例子 |
+| --- | --- | --- |
+| 白色三角 | 启动下一个动作。每个执行出口只保留一条线 | 弹幕 → 条件分支 |
+| 是 / 否 | 只走符合条件的一个出口 | 是 → 入队，否 → 日志 |
+| 蓝色圆点 | 传递值。一个输出可接多个输入，输入只接受一个来源 | 礼物数量同时供条件和累加使用 |
+| 已连接 | 当前值由上游提供 | 断开后可继续编辑手填值 |
+
+「选择值」返回两个值之一。「条件分支」决定下一步执行哪个动作。纯计算节点没有白色入口，在下游读取时才求值。单独连接数据线不能启动动作。
+
+## 在画布上操作
+
+1. 右键空白处按分类查找，或在左侧节点库搜索并拖入。事件按来源、大类、具体事件选择。
+2. 从端口拖到目标，也可依次点击两个端口。切换事件、函数或设备操作后端口会随之改变。若提示移除连线，先核对影响。
+3. 框选后一起移动或复制。需要保留一组内部连线时，把两端节点都选中。右键节点可创建副本、断线或删除。
+4. 长按并拖动右键平移，短按打开菜单。蓝图支持按住空格平移。悬停节点、参数和选项查看用途。
+
+| 快捷键 | 用途 |
+| --- | --- |
+| Ctrl+S | 保存工作台配置 |
+| Ctrl+Z、Ctrl+Y 或 Ctrl+Shift+Z | 撤销、重做 |
+| Ctrl+A、Ctrl+C、Ctrl+X、Ctrl+V | 全选、复制、剪切、粘贴 |
+| Ctrl+D、Delete | 创建副本、删除所选项 |
+
+编辑文字时先让输入框失焦，再使用画布快捷键。撤销编辑不会撤销已经执行的外部操作。
+
+## 从手动按钮开始
+
+在「本地与外设 → 本地控制」选择「手动按钮」，取名「测试欢迎」。连接「输出日志」，模板填入一段固定文字。保存后到运行台点击，核对一条新日志。右键事件可放到展示设计中。已创建的按钮组件也可重新选择绑定事件和触发值。
+
+## 把动作交给键盘
+
+选择「快捷键」，点击按键框后按组合键。支持单独的 F1–F12 或 Ctrl、Alt、Shift 搭配字母、数字、功能键。默认仅管理页响应。切到 Windows 全局范围后保存，检查注册日志。其他程序占用同一个组合时请更换。含受限停止动作的路径只在管理页响应。
+
+启用的多个触发器可能同时匹配输入。遇到重复执行，先检查是否复制了事件，或把同一组合键绑定到了多条蓝图。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/events.html
+
+# 触发器与字段参考
+
+先选来源再选事件。直播事件另有平台编号 `platform` 和平台名称 `platformName`。下表列的是可连接的业务字段，端口是否有值取决于当前消息。代码名用于核对模拟数据，平时可直接选中文变量块。
+
+## 哔哩哔哩
+
+下表的「用户」代表 `user`、`uid`、`avatar`。把用户编号当文本保存，避免长编号精度丢失。
+
+| 事件 | type | 主要输出 |
+| --- | --- | --- |
+| 弹幕 | chat | 用户、text、medal、guardLevel |
+| 礼物 | gift | 用户、gift、giftImage、count、price、giftId |
+| 上舰 | guard | 用户、guardLevel、count、price |
+| 醒目留言 | sc | 用户、text、price、messageId、duration |
+| 撤回留言 | scDelete | ids，留言编号数组 |
+| 进入房间、关注、分享 | enter / follow / share | 用户 |
+| 点赞 | like | 用户、count |
+| 人气 | popularity | value |
+| 开播、下播 | live / end | room、time |
+| 原始命令 | raw | cmd、raw |
+| 全部直播事件 | any | type、cmd、raw |
+
+「原始命令」的命令名留空时会匹配该平台的多种输入。例：需要确认弹幕原始结构，可先观察 `cmd`，再填入实际命令名。通配和具体事件可能同时匹配，不要给两者配置相同的累加动作。`price` 取决于消息来源与类型，不能直接当作统一人民币金额。
+
+## 本地与外设
+
+| 来源 | 输出及用途 |
+| --- | --- |
+| 手动按钮 | value，按钮传入的数值 |
+| 快捷键 | key，命中的组合键 |
+| 定时触发器 | time、interval，本次触发时间和间隔，单位毫秒 |
+| 每天定时触发 | time，本机触发时刻 |
+| Home Assistant | entityId、oldState、newState，初次读取建立基线 |
+| OpenRGB | online、controllers，连接状态和控制器信息 |
+| 役次元 | yokonexOnline、yokonexState |
+| DG-LAB | 设备变化、按键、通道状态分别提供连接信息、按键编号和通道读数 |
+| 游戏采集插件 | 血量变化与角色切换字段见[游戏采集](https://z2bguoguo.github.io/LiveWeave/game.html) |
+
+## 选择取值来源
+
+- 当前这条消息的昵称用「事件 → 用户名」。更新慢的流程也应使用本次事件字段。
+- 长期挂在画布上的信息可以取最近事件，但后续事件可能覆盖它。只想保留最后一次礼物名称时，用礼物触发器写入全局变量。
+- 一条列表记录的昵称用「本行 → 用户名」。不要用最近事件替代，否则整列会同时变成最新观众的名字。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/variables.html
+
+# 变量、条件与运算
+
+点击支持变量的输入框，在菜单中搜索并选中变量。每个变量块只占一个光标位置，可以用方向键跨过、用退格整块删除。名称栏、模板栏和表达式栏的输入规则不同。
+
+| 输入位置 | 推荐写法 |
+| --- | --- |
+| 变量名或列表名 | 直接输入「积分」或从已有名称中选择 |
+| 文本模板 | 先输入「欢迎 」，再插入用户名块 |
+| 数值与条件 | 插入数量块，选择「大于等于」，输入 5 |
+| 表达式中的固定文字 | 加英文双引号，例如 `"小花"` |
+| 图片 | 在素材中选择已上传图片，或选择事件头像、礼物图片 |
+
+## 生命周期
+
+| 范围 | 何时更新 | 用途 |
+| --- | --- | --- |
+| 全局变量 | 写入或累加，数据库保留 | 积分、目标、最后一次礼物 |
+| 本次局部变量 | 当前事件的执行期间 | 保存计算中间结果、入队快照 |
+| 事件 | 本次触发输入 | 姓名、消息、礼物数量 |
+| 列表与本行 | 入队、删除或排序 | 用本行字段还原历史记录 |
+| 外设 | 设备插件报告状态 | 显示当前读数，断线时先判断状态 |
+
+全局和局部写入接受文本、数字或布尔值。「读取变量」遇到未设置的全局值返回 0，直接访问字段时则应考虑缺值。全局变量最多 2000 个，列表名称最多 100 个，行数单独控制。建议给不同蓝图的共享变量加可读前缀，如「点歌人数」。
+
+## 如何选择计算节点
+
+- 「常量 / 表达式」生成一个值。「读取字段」从事件或上下文取值。「列表长度」统计当前行数。
+- 「运算 / 比较」支持算术、取余、乘方、相等、大小比较、逻辑与或、包含、开头、结尾、拼接及最值。
+- 「函数」适合单输入转换、舍入等。需要多个参数时可以使用表达式。「选择值」适合根据条件输出不同文字。
+- 「随机分支」按百分比执行。「冷却限制」按名称共享等待时间。要按观众分别计时，在名称中插入用户编号，先确认编号非空。
+
+## 表达式速查
+
+下表是代码形式，编辑器会将可识别项显示成中文块。表达式仅支持受限语法，不能执行任意脚本。
+
+| 表达式 | 结果 |
+| --- | --- |
+| `contains(e.text, "排队")` | 文本包含关键词时成立 |
+| `clamp(num(e.count) * 5, 0, 100)` | 数量乘五并约束在 0 到 100 |
+| `round(v.分数 / 10)` | 除以十再四舍五入 |
+| `len(lists.queue)` | 当前队列长度 |
+| `e.count >= 5 ? "大礼物" : "感谢"` | 依据数量选文案 |
+| `split(e.text, " ")[0]` | 取首个空格前的内容 |
+
+除法前判断分母，文本转数字前检查输入。表达式长度限制 1024 字符，过长模板可拆为局部变量。多个事件允许同时运行，跨延时需要保留的值先存入局部变量。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/timing.html
+
+# 定时、循环与时间曲线
+
+## 先选时间模型
+
+| 需求 | 节点 | 单位 |
+| --- | --- | --- |
+| 一段时间后继续当前执行 | 延时 | 毫秒，最多 60000 |
+| 启用后一次或按间隔重复 | 定时触发器 | 毫秒，最短 500 |
+| 每天固定时间执行 | 每天定时触发 | 本地时间，24 小时制 |
+| 按条件逐次计算 | 条件循环 | 轮次 |
+| 在一段时间内生成变化值 | 时间曲线 | 横轴毫秒，帧率为帧/秒 |
+
+「仅一次」在绑定后等待一个间隔。保存配置和重新启动会重新绑定。每日时间可填 `20:30` 或 `20:30:05`，电脑需要在目标时刻运行。重复定时器可能在上一次任务未完成时再次触发，避免用短间隔反复启动长动画。
+
+## 条件循环
+
+填局部变量名 `i`，初始值 1，每轮增量 2，最多次数 10，继续条件 `local.i <= 5`。循环体连接日志，插入局部变量 i。「完成」另接一条日志。
+
+1. 首轮先判断 1 是否不大于 5，成立才执行循环体。轮次从 1 开始。
+2. 等待循环体下游结束，按当时的值计算增量。接下来输出 3 和 5。
+3. 变量变为 7 时条件不成立，走「完成」。结果为三轮，完成端的变量值是 7。
+
+只接「循环体」出口，不要把最后一个动作连回循环节点。支持负增量和嵌套，内外层使用不同变量名。每层最多 10000 次。整个执行有总步数限制，模拟上限更低。条件始终为真时也会因次数上限停止。
+
+## 编辑时间曲线
+
+1. 用手动按钮启动曲线。点击图内空白加入关键帧，选中圆点拖动，或在下面输入时间与触发值后按 Enter。
+2. 第一个时间固定为 0，后续时间严格递增。末点时间决定总时长。可设 2–256 个点，最长一小时。
+3. 线性在两点间匀速变化；平滑在各段两端减速；保持会延续前一值，直到下个点。设置 1–120 帧/秒。
+4. 「每帧执行」连接动作，触发值、时间毫秒、帧序号连接相应数据输入。也可选局部变量「曲线值」「曲线时间」「曲线帧」。帧序号从 0 开始。
+5. 「完成」在末帧动作结束后执行。下游耗时超过帧间隔时会跳过过期中间帧，仍采样末点。不要用逐帧累加统计真实时间。
+
+模拟按虚拟时间执行。真实节奏建议先用[进度条配方](https://z2bguoguo.github.io/LiveWeave/recipes.html)观察。高频输出还受目标服务、设备和页面刷新频率限制。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/overlay.html
+
+# 展示设计与 OBS
+
+管理页用于编辑，展示页用于播出。两者共用已保存的画布和实时数据。不要将管理页、登录窗口或整个桌面当作直播素材。
+
+## 从空画面开始
+
+1. 在「展示设计」选择分辨率或输入自定义宽高。两边都应是 1–8192 的整数。横屏可用 1920 × 1080，竖屏可用 1080 × 1920。
+2. 画布背景透明度设为 0。在列表下方放矩形时，可单独提高矩形的背景不透明度，不影响文字。降低组件整体不透明度会连同内容一起变淡。
+3. 右键空白处添加图层，例如放一个宽 480、高 360 的列表，位置 X=64、Y=120。拖动组件或在属性栏精确输入位置，拖右下角改变尺寸。
+4. 给每层设置唯一名称。右键图层调整前后顺序。复制组件后检查名称和绑定。更名后同步核对蓝图中按名称定位的动作。
+5. 按 Ctrl+S 保存。点击展示页链接或直接打开 [overlay](http://127.0.0.1:17861/overlay)。先确认位置，再添加到直播软件。
+
+## 九类组件
+
+| 组件 | 常见配置 |
+| --- | --- |
+| 文本、富文本 | 在内容中插入变量。选择局部文字或变量设置字号、颜色、粗体、斜体、底色、下划线或删除线 |
+| 图片 | 选素材、头像或礼物图片，调整适应方式和圆形裁切 |
+| 矩形 | 放在其他层下方，用颜色、圆角和背景透明度组成底板 |
+| 列表 | 绑定列表名，用行模板重复显示，[设置翻阅](https://z2bguoguo.github.io/LiveWeave/lists.html) |
+| 进度条 | 内容提供数字，最大值用正数。25 配合最大值 100 表示四分之一 |
+| 时钟 | 按电脑时间显示。如 `HH:mm:ss`、`时：分：秒`、`YYYY-MM-DD HH:mm`。大写 MM 是月，小写 mm 是分钟 |
+| 通知弹窗 | 由蓝图按名称触发，[配置动画](https://z2bguoguo.github.io/LiveWeave/notifications.html) |
+| 手动按钮 | 绑定手动事件。设计时拖动，展示页或 OBS「交互」时点击 |
+
+图片上传支持 PNG、JPEG、GIF、WebP，每张最多 5 MiB。外部头像可能为空或暂时无法加载，先用上传图片检查组件。进度条需要纯数字，百分号请放在旁边的文字层。
+
+## OBS 浏览器源
+
+```text
+http://127.0.0.1:17861/overlay
+```
+
+在来源中添加浏览器源，关闭「本地文件」，填写 URL，宽高与工作台画布一致。先把浏览器源叠在有颜色的画面上检查四角透明度。若裁切异常，检查浏览器源尺寸、OBS 变换和裁剪，再检查组件坐标。保存后刷新老版本缓存页面。
+
+同一浏览器源可以复用。多个独立页面都可能接收音效；切换场景时若浏览器源被关闭，那段时间的即时通知不会在重新加载后重播。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/lists.html
+
+# 队列与列表滚动
+
+同一个数据列表可以同时绑定到多个展示组件。每个视图有独立的尺寸、行模板和滚动位置。
+
+| 标识 | 例子 | 使用位置 |
+| --- | --- | --- |
+| 列表名 | `queue` | 入队、列表操作、列表长度、组件的列表变量 |
+| 组件名 | `waiting` | 蓝图「列表视图滚动」的目标 |
+| 列表项 ID | `request-42` | 定位某一条记录，删除前面的行后仍然有效 |
+| 序号 | 1、2、3 | 根据当前排列显示，移除和反转后会变 |
+
+## 写入与显示
+
+1. 先设置「列表入队」的列表名和内容模板。若行模板会单独显示昵称，入队内容只插入弹幕正文，避免昵称重复。
+2. 「行数」填 0 不截断；填 50 表示本次入队后只保留最新 50 行。多个蓝图写同一个列表时，逐一检查每个入队节点。旧配置可能保留较小的限额。
+3. ID 留空会自动生成。自定义 ID 不能在同一列表内重复，最多 128 个字符。允许一个人多次排队时不要只用用户编号。
+4. 在列表组件中选好列表变量，插入「序号」「本行 · 用户名」「本行 · 内容」。若要显示当时的分数，在入队前写入局部变量「积分」，行模板选「本行 · 积分」。
+5. 运行台能查看行 ID、移除单行或清空。蓝图的「列表操作」支持移除首尾、反转和清空。删除真实记录前请核对列表名。
+
+## 自动滚动到底和上下翻阅
+
+选中列表后，两项分别设置。首次启用建议先加入足够多的行，使内容高度明显超过组件高度。
+
+| 模式 | 行为 |
+| --- | --- |
+| 关闭 | 不自动发起对应动作 |
+| 固定间隔 | 按设定毫秒数触发，最短 100 毫秒 |
+| 列表变化时 | 行内容、数量或顺序变化后触发 |
+| 变化后延迟 | 从最近一次变化重新计时，持续有新消息时会推迟 |
+
+**直播排队示例**　自动滚到底选择「变化后延迟」并填 800 毫秒，速度设 0，便于停顿后立即看到最新一行。上下翻阅选择「固定间隔」并填 45000 毫秒，速度设 80 像素/秒，顶部停留 2000 毫秒。若可滚动距离为 1200 像素，完整往返约需 32 秒。
+
+同时触发时，先滚到底，再从当前位置到顶部，停留后返回底部。进行中的自动动作不会互相抢位置，同一类等待请求会合并。
+
+## 用蓝图精确定位
+
+「列表入队」执行出口接「列表视图滚动」，组件选择 `waiting`。滚动目标选「列表项 ID」，并把入队的列表项 ID 输出接到同名输入。还可以选顶部、底部或相对列表顶部的绝对像素。
+
+速度为 0 表示立即定位。目标超出范围会停在边界，靠近尾部的行可能无法顶端对齐。编号不存在时保持当前位置。蓝图命令会中断当前自动动画并清除排队请求，之后新的自动触发仍有效。
+
+::: warning 长时间运行
+不限行数仍会消耗 SQLite 存储、内存和页面渲染时间。若只需要历史总数，把总数单独累加，列表只保留直播需要的最近若干行。
+:::
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/notifications.html
+
+# 通知弹窗与音效
+
+弹窗是画布里的组件，音效由正在打开的目标页面播放。两者都要由执行节点发出指令。
+
+## 制作礼物提示
+
+1. 在展示设计添加「通知弹窗」，命名 `giftToast`。模板插入事件用户名、文字「送出」、礼物名称和数量。需要头像时把头像变量放在昵称前。
+2. 先选「固定显示」，设显示 4 秒、延迟 0 秒、进出 350 毫秒，点「预览弹窗」检查外观。
+3. 在蓝图把「礼物」连接到「通知弹窗」，目标选择 `giftToast`。「替换文字」留空使用组件富文本模板，非空时覆盖本次文案。
+4. 保存后打开独立展示页。先用模拟运行确认指令和目标，再通过真实事件验证。离线测试可复制一个手动按钮流程并使用固定替换文字。
+
+## 动画与高频事件
+
+- 「从左到右」等方向动画会穿越画布。侧边滑入以组件位置为终点，可改滑入距离。另有淡入淡出、缩放、弹跳和固定显示。
+- 显示、延迟用秒，进出用毫秒，滑入距离用像素。匀速适合横向移动，减速适合滑入。
+- 依次排队适合逐条感谢，每个弹窗最多保留 40 项（含当前项）。立即替换适合显示最新状态；显示时忽略适合限制干扰。
+
+## 音效只播一次
+
+上传本地 WAV、MP3、OGG 或 M4A 文件，单个最多 16 MiB。先试听，再将「播放音效」接到通知节点后。音量范围 0–100，建议先设较低值。
+
+| 播放位置 | 检查方式 |
+| --- | --- |
+| 展示页 / OBS | 确认 OBS 浏览器源已加载，混音器未静音，关闭多余的展示页 |
+| 管理页 | 保持管理页开启，先在页面中点击或试听以满足浏览器播放限制 |
+
+执行线先后次序决定指令发出顺序，不会等待弹窗或音频播完。如需延后声音，在两个动作间接「延时」。弹窗排队不会自动排队关联音效。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/game.html
+
+# 游戏采集与校准
+
+Windows 便携版集成 [bilizzzplugin](https://github.com/z2bguoguo/bilizzzplugin)。单独克隆工作台源码不会带上原生采集服务。游戏接入通过画面估计血量，判断结果可能受 HUD、光效或遮挡影响。首次调试只接日志或弹窗。
+
+## 选对输入画面
+
+- **指定窗口**　Windows 10 2004 或更新系统，准备 x64 Visual C++ 2015–2022 运行库。打开游戏，进入稳定可见的战斗画面。在「外设 → 血条检测 · 绝区零 / 通用」刷新窗口，核对标题和进程号。游戏重启后重新选择。
+- **采集权限**　游戏以管理员权限运行时，可在采集权限中选择管理员，确认 Windows 授权提示。仅采集服务提权。受保护窗口仍可能没有画面。
+- **OBS 虚拟摄像机**　将目标游戏画面送到虚拟摄像机，选择对应 DirectShow 输入。核对预览，避免误选真实摄像头。含边框或二次缩放的输入需要重新校准。
+
+## 用颜色读条
+
+1. 点击「连接采集」，打开「可视化调整」。预览按需刷新，暂停可定格当前帧，后台检测仍在运行。
+2. 选择预设或自定义参数。尽量在满血时框出整个可用长度，拖边角排除头像、外框、发光边缘和相邻能量条。不要只框当前已填充的部分。
+3. 应用并保存。核对画面尺寸、检测框、血量百分比与实际检测 FPS。满血、半血、低血量各检查一次。
+4. 固定偏差通常先检查检测框和填充方向。读数抖动时再调颜色、变化阈值、连续确认和冷却。一次只改变一类设置。
+5. 关闭调整面板以停止预览刷新。首次稳定读数建立基线；在游戏重新载入或更改布局后检查是否需要重建。
+
+## 用数字 OCR
+
+选择「数字 OCR」，根据字体和背景选浅字深底或深字浅底。点击「框选血量数字」，只保留单行两组整数与分隔符。给两侧留少量空白，去掉图标和单位。
+
+| 画面 | 分隔符 | 分母位置 | 预期 |
+| --- | --- | --- | --- |
+| 25/100 | / | 后 | 25% |
+| 100:25 | : | 前 | 25% |
+
+读数可用 `currentHp`、`maxHp` 和 `hp`。分母为零、当前值大于上限或字符无法识别时视为未识别。不能把未识别当作零血。最大值变化后会重建基线。
+
+## 绝区零角色切换
+
+选择按当前大头像编号，框住左上角当前角色的大头像，排除备选队友。三人依次上场并短暂停留，按首次稳定出现顺序分配 1、2、3，或在连接前填写三个不同的正整数。编号只代表本次学习顺序。更换队伍后重连学习。
+
+「绝区零 · 切换角色」提供 `characterId`、`previousId`、`time`。首次识别不触发切换。把两人识别成同一人时降低容差，反复产生新编号时检查框位和头像动画。转场中识别不稳定时可能暂停输出。
+
+## 从读数变成事件
+
+血量触发器有受到伤害、血量恢复、血量变化、进入低血量、血量归零。`hp` 与 `previousHp` 是当前与上次百分比，`deltaHp` 是有符号百分点变化，`amountHp` 是绝对变化量。80% 降至 65% 对应 -15 和 15。同一帧可能命中多个事件，避免将它们重复接到同一个计分动作。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/plugins.html
+
+# 外设与插件安装
+
+只做弹幕、排队和 OBS 展示时，可以跳过外设。接入服务前确认设备所有者授权，先用模拟输出核对参数。实际设备需要独立的停止和保护措施，断线时远程指令可能无法送达。
+
+## 可选接入
+
+| 插件 | 连接前准备 | 先验证什么 |
+| --- | --- | --- |
+| Home Assistant | 服务根地址、长期访问令牌，可选监控实体 | 读取一个测试实体，再观察状态变化 |
+| OpenRGB | 在 OpenRGB 开启 SDK Server，默认 `127.0.0.1:6742` | 核对控制器数量与编号 |
+| 游戏血条 | 游戏窗口或 OBS 视频输入 | [预览和校准](https://z2bguoguo.github.io/LiveWeave/game.html)，先连日志 |
+| DG-LAB | 支持的手机应用或 Windows 浏览器蓝牙 | 同一可信网络或浏览器授权，确认连接状态 |
+| 役次元 | 应用中已配置的联动游戏和授权会话 | 核对目标账号与连接状态 |
+
+在「设备」输出中先选插件，再选动作。字段会随动作变化。Home Assistant 可监控单个实体，首次读取建立基线，之后约每三秒检查变化。OpenRGB 的控制器从 0 开始，断开不会自动恢复之前的灯效。具体兼容条件见[外设接入参考](https://github.com/z2bguoguo/LiveWeave/blob/main/PERIPHERALS.md)。
+
+## 安装和卸载
+
+1. 正常退出工作台，备份 `data` 和自己的插件。先看来源、代码、外部进程和依赖。第三方插件没有沙箱，具备当前用户的文件和网络权限。
+2. 解压到 `start.cmd` 同级目录。路径格式是 `plugins/类别/插件目录/index.js`，如 `plugins/logic/double/index.js`。如果压缩包已包含 plugins，只合并目录，避免产生两层 plugins。
+3. 不覆盖便携版内置插件。运行版本先加载，启动目录中目录名不同的插件随后加载。插件 ID 冲突会导致加载失败。
+4. 重启，刷新管理页和 OBS 浏览器源。在相应菜单确认插件，先做不涉及外部动作的测试。
+5. 卸载前移除依赖该插件的节点与图层并保存。退出后移走独立插件文件夹，再启动检查。
+
+## 六类目录
+
+| 目录 | 注册内容 |
+| --- | --- |
+| platforms | 直播连接、事件来源 |
+| triggers | 事件分类、匹配和输出端口 |
+| logic | 计算、分支、循环 |
+| outputs | 本地或外部动作 |
+| devices | 外设连接、状态、操作 |
+| widgets | 独立展示页和设计画布组件 |
+
+自行添加的插件不在便携包签名覆盖范围内。不要把登录信息硬编码在入口、浏览器组件、日志或示例里。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/develop.html
+
+# 编写插件
+
+从一个无副作用的计算节点开始，验证加载、参数编辑和端口传值，再接外部服务。示例采用 ES 模块，不需要额外依赖。
+
+## 一个可以运行的翻倍节点
+
+新建 `plugins/logic/double/index.js`。
+
+```js
+export default {
+  id: 'double',
+  label: '翻倍',
+  hint: '输入数字并返回两倍的值。',
+  defaults: { amount: '3' },
+  fields: {
+    amount: { label: '输入值', type: 'number', socket: true, hint: '可以接数量端口。' }
+  },
+  ports: ['out'],
+  run({ get, check }) {
+    return check(Number(get('amount')) * 2)
+  }
+}
+```
+
+1. 重启，在蓝图右键搜索「翻倍」。将结果接到「写入变量」的数值输入，变量名填 `testDouble`。
+2. 手动按钮的执行线接「写入变量」。计算节点没有执行入口。
+3. 保存后点按钮。运行台中 `testDouble` 应为 6。再接一个常量 5 到输入值，结果应为 10。
+
+## 入口约定
+
+- `id` 以英文字母开头，最多 48 个字母、数字或下划线。逻辑与输出共用节点编号。图层名称也应保持唯一。
+- `defaults` 决定初始参数。`fields` 给参数设置显示名、提示、类型、选项和是否接线。不要在默认值中放令牌。
+- 纯计算使用 `out`。有执行路径的节点使用 `next`，条件节点可返回 `yes` 或 `no`。通过 `get` 读取上游值，使用 `check` 检查无效数字。
+- 输出节点支持异步 `run`。尊重 `signal` 的取消状态。返回 `false` 可结束执行路径。第三方输出默认在模拟时跳过，只有没有真实副作用的实现才应声明支持模拟。
+
+## 选择生命周期
+
+| 类型 | 实现重点 |
+| --- | --- |
+| 触发器 | `group`、`ports`、`fields`、`parameters`。`bind` 按启用节点绑定，返回清理函数；`start` 用于服务级监听 |
+| 平台 | `create` 返回 `start` 和 `stop`。通过 `emit` 发送标准事件，`liveEvents` 限定种类，`eventFields` 限定字段 |
+| 外设 | `settings` 连接表单、`actions` 动作字段、`variables` 状态。实现连接、断开、执行和同步状态读取 |
+| 画布 | `render` 返回元素。入口直接发送浏览器，使用传入的 `h`，不要引入 Node 专用模块 |
+
+平台专用触发器声明 `source: "live"` 和平台 ID，避免不同平台的同名事件混用。浏览器可读的状态、字段描述和面板中不要放凭据。重复保存后如果一次事件触发多次，优先检查旧定时器与监听器是否清理。
+
+继续阅读[插件接口与示例](https://github.com/z2bguoguo/LiveWeave/blob/main/PLUGINS.md)、[加载器](https://github.com/z2bguoguo/LiveWeave/blob/main/extensions.js)和[执行引擎](https://github.com/z2bguoguo/LiveWeave/blob/main/engine.js)。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/maintenance.html
+
+# 数据、更新与验签
+
+## 保存与备份
+
+Ctrl+S 保存蓝图和画布。运行中的变量、队列、显隐和内容覆盖状态约每 500 毫秒批量写入 SQLite。正在运行的连接、定时等待和临时授权不属于可恢复的场景数据。
+
+| 默认路径 | 内容 | 迁移建议 |
+| --- | --- | --- |
+| `data/studio.sqlite` | 配置、运行数据、图片和音效 | 正常退出后整个复制 data 文件夹 |
+| `plugins/` | 内置及另装插件 | 只迁移自行安装的独立目录 |
+| `logs/` | 操作和调试日志 | 按需保留，外发前脱敏 |
+| `.updates/` | 更新相关文件与镜像设置 | 新装时可重新配置，避免混用旧程序文件 |
+
+1. 停止直播输出，保存并按 Ctrl+C 正常退出。确认所有使用同一目录的实例已退出。
+2. 复制整个 `data` 和自装插件到安装目录以外的位置。若设置过 `DATA_DIR`，以实际路径为准。
+3. 将新版本解压到空目录。先核对新包，再将备份放入对应位置。保留旧目录，直到确认新版本能打开蓝图、图片和队列。
+4. 重新登录并核对授权。不要把 SQLite 或完整日志附在公开问题里。
+
+## 更新与镜像
+
+通过 `start.cmd` 启动 Windows 便携版，点击版本号。可切换自动更新，或点击「检查更新」后按提示下载。看到「待重启」后，正常关闭再启动。源码开发模式只用于运行和检查，不能自动安装便携版。
+
+镜像设置每行一个 HTTPS 前缀，最多五个。使用能在前缀后拼接完整 GitHub URL 的服务，按顺序尝试并最终直连。留空表示仅直连。不要把令牌、账号、查询参数放入镜像地址。旧版的仓库路径可能仍采用更名前的名称，检查失败时可直接从 [Releases](https://github.com/z2bguoguo/LiveWeave/releases/latest) 下载完整包。
+
+## 离线核对便携版
+
+在可信来源下载并完整解压后，进入含有 `start.cmd` 的目录，在 PowerShell 中执行：
+
+```powershell
+.\node.exe .\update.js --verify
+```
+
+成功时显示「Sigstore 离线验签通过」、版本号及 SHA-256。命令检查**当前目录**，启动器切换过更新版本时，根目录的版号可能与正在运行的版号不同。客户端验证使用包内信任材料，不需要在线查询。
+
+- 签名覆盖正式分发文件的整体摘要。签名文件本身、运行数据、日志、更新目录和后装插件目录不计入已安装版本的摘要。修改内置插件仍会影响校验。
+- 它不等同于 Windows 可执行文件的 Authenticode 签名，也不能担保第三方插件。怀疑本地校验器已被替换时，使用独立可信来源重新取得程序。
+- 如果失败，保留原数据，检查是否混合了两个版本或缺少文件。不要删除签名、修改校验代码或覆盖用户数据来消除报错。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/faq.html
+
+# 故障排查
+
+先用最短路径定位问题。打开管理页，运行[默认模拟](https://z2bguoguo.github.io/LiveWeave/start.html)，再用手动按钮写日志。前者验证逻辑，后者验证已保存的执行路径。最后才接直播、OBS 和外部服务。
+
+## 页面打不开或空白
+
+1. 终端是否仍在运行？若启动后立即退出，查看第一条错误。提示端口占用时先检查是否已开另一个实例。
+2. 使用终端里的本机地址。根路径是管理页，`/overlay` 是透明展示页。空白展示页不代表服务掉线。
+3. 在管理页按 Ctrl+F5 强制刷新。检查是否把不同版本解压在一起。前端加载报错时记录首条错误和版本号。
+4. 不要删库重试。若需隔离问题，用全新目录、全新数据副本测试。
+
+## 消息到了却没有显示
+
+| 检查点 | 操作 |
+| --- | --- |
+| 运行台没有事件 | 确认本次登录、房间号、开播状态和接入方式 |
+| 事件有，变量没变 | 确认流程启用并保存，检查执行线、条件、冷却和最近错误 |
+| 变量有，组件不变 | 检查变量范围、组件名称、内容覆盖和显隐状态 |
+| 浏览器有，OBS 没有 | 核对地址、端口、宽高、场景可见性和浏览器源缓存 |
+| 同一事件执行两次 | 检查复制的触发器、通配监听、同名按键和重复打开的播放页面 |
+
+## 列表和时间问题
+
+- 列表没有滚动：先确认总高度超过视口，再用像素目标 50、速度 0 做一次定位。若能滚动，检查延迟是否因连续入队而反复重置。
+- 列表只剩少数行：检查所有同名列表的入队节点。任一正数上限都能在那次写入时截断旧行。
+- 变量每行都一样：把最近事件改为当前行字段。历史快照要先存局部变量再入队。
+- 曲线只改变一次：确认数值接「触发值」，执行接「每帧执行」，检查下游是否存在长延时。
+- 快捷键无反应：退出输入框，核对作用域、冲突和 Windows 注册日志。
+
+## 采集、音效和插件
+
+窗口列表过时先刷新，黑屏先检查游戏权限和采集源。血量未识别时暂停预览核对框位。没有声音先确认播放目标和混音器。插件未出现时检查是否多嵌套了一层文件夹，并确认入口是 `index.js`。问题仍存在时，检查终端的第一条插件错误。
+
+## 提交可复现的问题
+
+在「运行台」查看日志目录与当前文件。默认记录操作、连接变化和错误。打开「调试模式」，只复现一次，记下本机时间后关闭调试。日志按日期与体积轮换，默认约 10 MiB 分卷并保留最多 14 份。
+
+在 [Issues](https://github.com/z2bguoguo/LiveWeave/issues) 提供版本、Windows 版本、涉及插件、最小蓝图、模拟输入、预期与实际结果。只附必要时间段，并遮盖 Cookie、令牌、二维码、私信、用户编号、局域网地址和个人路径。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/contribute.html
+
+# 参与贡献
+
+欢迎改进翻译、配方、插件和测试。开始前阅读[完整贡献指南](https://github.com/z2bguoguo/LiveWeave/blob/main/CONTRIBUTING.md)。
+
+## 从源码运行
+
+准备 Node.js 24，在项目根目录运行以下命令。源码模式不包含便携版附带的 Windows 辅助程序和独立游戏采集插件。
+
+```sh
+npm ci
+npm test
+npm start
+```
+
+`npm start` 在启动前构建界面。建议使用单独的测试目录和端口，避免使用真实直播数据。测试新功能时先用模拟事件和输出日志。
+
+## 在本地编辑文档
+
+```sh
+npm --prefix docs ci
+npm --prefix docs run dev
+npm --prefix docs run build
+```
+
+开发预览使用终端输出的 `/LiveWeave/` 地址。中英文页面保持同名。新增页面后更新导航，并确认站内搜索、语言切换、返回链接和代码示例可用。
+
+## AI 阅读入口
+
+[代码导航](https://github.com/z2bguoguo/LiveWeave/blob/main/llm.md) · [文档索引](https://z2bguoguo.github.io/LiveWeave/llms.txt) · [双语纯文本全文](https://z2bguoguo.github.io/LiveWeave/llms-full.txt)。这些文件仅包含公开资料，不需要上传数据库或登录数据。
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/start.html
+
+# Your first run
+
+**Goal** — put a viewer named 星野 in a simulated queue without a room, a game or a device.
+
+## Get the portable build
+
+Download `BiliDG-Windows-x64.zip` from [Releases](https://github.com/z2bguoguo/LiveWeave/releases/latest). LiveWeave retains this archive name. “Source code” does not include the portable runtime. [Back up an existing installation](https://z2bguoguo.github.io/LiveWeave/en/maintenance.html) before moving it.
+
+1. Extract the entire archive on Windows x64 into a writable folder such as `D:\LiveWeave`.
+2. Launch `start.cmd` beside the bundled Node.js executable. Keep the terminal running.
+3. Visit the [dashboard](http://127.0.0.1:17861/). Substitute the terminal's port in all local URLs if customized.
+4. A fresh database starts with 弹幕排队. Existing installations restore saved work. Keep your database even if you no longer see the example.
+
+## Test both branches
+
+In 蓝图 (Blueprints), enable the starter flow, select 模拟运行 (Simulate), and use this input.
+
+```json
+{"type":"chat","platform":"bili","user":"星野","uid":"101","text":"我要排队","raw":{}}
+```
+
+1. Choose 运行测试. The last entry of `preview.lists.queue` should contain 星野. The count in `preview.v.total` should increase by one.
+2. Click 预览展示页 to preview the overlay. Replace the message with 晚上好. The starter flow should now skip the append.
+3. Exit the preview. Each run copies current state. All enabled matching flows participate, but the real queue stays unchanged.
+
+::: tip Why is OBS unchanged?
+The preview lives in the dashboard. To test a real write, connect a [manual button](https://z2bguoguo.github.io/LiveWeave/en/blueprints.html) to an append action, save and press it in 运行台, or connect a room.
+:::
+
+## Find your workspace
+
+| Tab | Purpose |
+| --- | --- |
+| 蓝图 | Build and simulate flows |
+| 展示设计 | Size the canvas and bind layers |
+| 直播连接 | Choose a platform and room |
+| 外设 | Connect optional services or capture |
+| 运行台 | Inspect events, variables, queues and logs |
+
+Ctrl+S saves changes, cancels running tasks and rebinds timers. Finish changes before going live.
+
+## Add OBS
+
+Create a Browser Source for `http://127.0.0.1:17861/overlay` at 1920 × 1080. Use a static text layer to distinguish a transparent empty scene from a loading failure. Then [connect a room](https://z2bguoguo.github.io/LiveWeave/en/live.html). Disconnect active integrations before stopping the terminal with Ctrl+C. Restart from the same folder.
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/live.html
+
+# Connect Bilibili
+
+The bundled platform ID is `bili`. A trigger listens to one platform. Web chat and Open Live are connection methods for that same source. Event and field availability varies by session.
+
+## Choose a method
+
+| Option in 直播连接 | Requirements |
+| --- | --- |
+| B 站官方网页登录 | Numeric room ID, your account and Edge or Chrome. No developer credentials required. |
+| 游客 | Room ID. Some rooms restrict guest access or mask names. |
+| 手动填写 Cookie | Your own current session on a trusted computer. Keep it out of logs and blueprints. |
+| 直播开放平台 | Project ID, streamer identity code, Access Key ID and Secret for an authorized project. |
+
+## Web chat
+
+1. Choose 网页弹幕, enter a numeric room ID in 直播间号 and select B 站官方网页登录.
+2. Click 打开 B 站官方登录页. Complete login and any verification in the separate window. Keep the dashboard open.
+3. The window closes on success. A prefilled room starts a connection attempt. Check the connection status separately from 已登录.
+4. Send a new message and compare the text and sender in 运行台. Use 退出本地登录 before switching accounts.
+
+Guest mode obtains a visitor identifier automatically. If data is incomplete, compare with an authenticated session. Browser login lasts for the current process. Keep the login window and desktop notifications off stream.
+
+## Open Live
+
+Select 直播开放平台. Enter credentials for the same application and the streamer's identity code. A room number cannot replace the identity code. Never put keys in a simulation payload.
+
+Test chat first and then the specific [events](https://z2bguoguo.github.io/LiveWeave/en/events.html) you need. Chat delivery does not establish that every gift, avatar or room entry field is present.
+
+## Connected but silent
+
+If new messages appear in 运行台, check the enabled flag, platform, condition and saved blueprint. If they do not, verify the room and session, then inspect [logs](https://z2bguoguo.github.io/LiveWeave/en/faq.html). Use fresh events after reconnecting.
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/recipes.html
+
+# Four recipes
+
+Use a new flow for each experiment. White execution wires determine order. Blue data wires supply values. Chain multiple actions in sequence.
+
+## 1 · Join by chat, advance by key
+
+1. Place a list named `waiting` and bind its list variable to `queue`. Insert row index, row username and row content with spaces in between.
+2. Add 弹幕 (chat) and 运算 / 比较 (comparison). Choose 包含 (contains). Wire message text to the left input and type `"排队"` on the right.
+3. Connect execution to 条件分支 (branch) and comparison output to its condition. Wire 是 (yes) to 列表入队 (append). Use `queue`, message text and limit 0. Disable the original example if it would append twice.
+4. Wire a separate Ctrl+Alt+J 快捷键 trigger to 列表操作 → 移除首行 for `queue`. Save and focus the dashboard outside text fields.
+5. Add two viewers and press the key. Viewer two should move to the top. Count total joins separately from current length.
+
+## 2 · A gift goal with one completion alert
+
+Bind a progress bar to global variable `flowers` with maximum 100. Add a notification named `goal`.
+
+- Compare the incoming gift name against `"小花"`. Route matching gifts through 是.
+- Store the old value in a local variable `before` using 读取变量 for `flowers`. Then add the event count to `flowers`.
+- Branch on `local.before < 100 && v.flowers >= 100` and trigger the `goal` notification on yes. A jump from 99 to 101 fires once. Reaching 102 later does not.
+- Simulate this message starting from zero. Expect two units of progress. Change the count to 100 to inspect the notification command.
+
+```json
+{"platform":"bili","type":"gift","user":"星野","gift":"小花","count":2,"price":100,"raw":{}}
+```
+
+## 3 · Rotate two notices
+
+Create text layers `a` and `b`. Wire a repeating timer at 10000 ms to increment `turn` by one, then chain two visibility actions. Use `v.turn % 2 == 1` for a and `v.turn % 2 == 0` for b. Only a remains visible after the first tick, then only b. A manual button can set the starting visibility before the first tick.
+
+## 4 · Animate progress
+
+Bind a bar with maximum 100 to `pulse`. Connect a manual trigger to 时间曲线. Set (0,0), (1500,100), (3000,0), 20 FPS and smooth interpolation. Wire 每帧执行 to 写入变量 for `pulse` and 触发值 to its value. Connect 完成 to a log action. Save and press once. Progress rises and falls, then exactly one completion is logged. Rendering can refresh less often than the curve.
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/blueprints.html
+
+# Wiring and shortcuts
+
+Start with execution order. Then connect data to the inputs of each action.
+
+| Marker | Meaning |
+| --- | --- |
+| White triangle | Execution. Each output leads to one next action. |
+| 是 / 否 | True / false. Exactly one branch runs. |
+| Blue circle | Data. One output can supply many inputs. Each input keeps one connection. |
+| 已连接 | The upstream value overrides the editable field. Disconnect to edit it again. |
+
+选择值 selects a value. 条件分支 selects a path. Pure calculations run when read. A data wire alone cannot start an action.
+
+## Edit the canvas
+
+1. Right-click empty space or search the node library. Pick source, group and event.
+2. Drag between handles or click both ends. Changing an event, function or device action may remove incompatible ports. Review the warning first.
+3. Box-select both ends of a wire to copy a connected group. Right-click a node to duplicate, disconnect or delete it.
+4. Hold and drag the right button to pan. A short click opens the menu. Space also pans the blueprint. Hover over fields for hints.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+S | Save workspace |
+| Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | Undo, redo |
+| Ctrl+A, C, X or V with Ctrl held | Select all, copy, cut, paste |
+| Ctrl+D, Delete | Duplicate, delete selection |
+
+Leave text fields before using canvas commands. Undo cannot reverse an external action that already ran.
+
+## Manual buttons and hotkeys
+
+Under 本地与外设 → 本地控制, name a 手动按钮 trigger, connect it to 输出日志 with a fixed message, save and click it in 运行台. Check for one log entry. Right-click the trigger to place a button in the designer, or bind an existing button and supply its numeric value.
+
+For 快捷键, focus the key field and press F1–F12 or a letter, digit or function key with Ctrl, Alt or Shift. The default scope is the focused dashboard. Save Windows global bindings and inspect registration logs for conflicts. Restricted stop paths remain dashboard-only. Multiple matching triggers may run for the same input.
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/events.html
+
+# Events and fields
+
+Pick a source first. Live triggers also expose `platform` and `platformName`. The rows below identify ports, not a guarantee that every upstream message contains every field. “Viewer” means `user`, `uid` and `avatar`. Preserve IDs as strings.
+
+## Bilibili
+
+| Event | type | Outputs |
+| --- | --- | --- |
+| Chat | chat | Viewer, text, medal, guardLevel |
+| Gift | gift | Viewer, gift, giftImage, count, price, giftId |
+| Membership | guard | Viewer, guardLevel, count, price |
+| Paid message | sc | Viewer, text, price, messageId, duration |
+| Retraction | scDelete | ids array |
+| Entry, follow, share | enter / follow / share | Viewer |
+| Like | like | Viewer, count |
+| Popularity | popularity | value |
+| Live start / end | live / end | room, time |
+| Raw command | raw | cmd, raw |
+| All live events | any | type, cmd, raw |
+
+A blank raw-command filter matches multiple inputs from that platform. Inspect `cmd` first and then enter an exact name. Wildcard and specific triggers can both match the same message. Avoid counting it twice. Price units depend on the source and event.
+
+## Local events
+
+| Source | Outputs |
+| --- | --- |
+| Manual button, hotkey | value or key |
+| Interval timer | time and interval in milliseconds |
+| Daily timer | time on the host clock |
+| Home Assistant | entityId, oldState, newState after the baseline read |
+| OpenRGB | online, controllers |
+| YOKONEX | yokonexOnline, yokonexState |
+| DG-LAB | Separate triggers for connection, buttons and channel readings |
+| Game capture | See [health and character events](https://z2bguoguo.github.io/LiveWeave/en/game.html) |
+
+## Which value should I display?
+
+Use the current event for its sender, even after a delay. A persistent display of the latest event can change when another event arrives. To retain the latest gift, write its name into a global variable only on gifts. In a list, select 本行 (current row) so each row keeps its own viewer.
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/variables.html
+
+# Variables and logic
+
+Click a supported field to insert a variable as one chip. Arrow keys move across a chip and Backspace removes it as one unit. A name is a plain identifier. A template mixes text and chips. An expression evaluates a value, so quote literal strings such as `"小花"`.
+
+## Lifetime
+
+| Scope | Use |
+| --- | --- |
+| Global | Persistent score, target or latest gift |
+| Local | Intermediate result for one execution, also copied into appended rows |
+| Event | Sender, message or count from this trigger |
+| Row | Saved values for an individual list entry |
+| Device | Current reading from a connected plugin |
+
+Stored variables accept strings, numbers and booleans. 读取变量 returns zero for a missing global. Direct field access can yield an absent value. The engine allows 2,000 globals and 100 named lists. Row limits are independent. Give unrelated flows distinct names.
+
+## Pick the calculation
+
+Use 常量 / 表达式 for a computed value, 读取字段 for a field and 列表长度 for current size. 运算 / 比较 supports arithmetic, comparisons, logical operators, string matching and concatenation. 函数 applies a function. 选择值 returns one of two results. 随机分支 uses a percentage. 冷却限制 shares a cooldown by name. Include a nonempty viewer ID in the name for per-viewer cooldowns.
+
+## Expressions
+
+| Input | Effect |
+| --- | --- |
+| `contains(e.text, "排队")` | Test a keyword |
+| `clamp(num(e.count) * 5, 0, 100)` | Scale and limit a contribution |
+| `round(v.score / 10)` | Round the quotient |
+| `len(lists.queue)` | Count rows |
+| `e.count >= 5 ? "Large gift" : "Thanks"` | Choose a label |
+| `split(e.text, " ")[0]` | Extract the first word |
+
+This is a restricted expression grammar. Check divisors and numeric conversions. Expressions are limited to 1,024 characters. Capture values in local variables before a delay when other concurrent events could change global state.
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/timing.html
+
+# Timers, loops and curves
+
+| Need | Node | Unit |
+| --- | --- | --- |
+| Pause this path | 延时 | ms, up to 60000 |
+| Run once or repeat | 定时触发器 | ms, minimum 500 |
+| Run daily | 每天定时触发 | Local 24-hour time |
+| Repeat while a condition holds | 条件循环 | Iterations |
+| Sample a changing value | 时间曲线 | ms and frames per second |
+
+One-shot timers wait one interval after binding. Saving or restarting binds them again. Enter `20:30` or `20:30:05` for daily triggers. Keep the process running. A new timer tick may overlap a previous task.
+
+## Trace a loop
+
+Use counter `i`, start 1, increment 2, maximum 10 and condition `local.i <= 5`. Connect the body to a log of the counter and the completion port to a separate log.
+
+The condition is checked before each pass. The body sees 1, 3 and 5. Each pass waits for its path, then computes the increment. At 7 the condition fails. Completion sees a final value of 7 and three iterations. Iterations start at 1.
+
+Never draw a return wire. Negative steps and nested loops work. Use separate names for nested counters. Each level permits up to 10,000 iterations. A total execution budget also applies, with a smaller simulation budget.
+
+## Edit a curve
+
+1. Use a manual trigger. Click blank graph space to add a point. Drag a dot or enter time and value below the graph, then press Enter.
+2. Start at 0 ms. Times must increase strictly. The last time sets duration. Use 2–256 points up to one hour.
+3. Choose 线性 for linear, 平滑 for eased segments or 保持 for a step function. Select 1–120 FPS.
+4. Connect 每帧执行 to an action. Connect 触发值, elapsed milliseconds and frame index as data, or read 曲线值, 曲线时间 and 曲线帧 in local variables. Frame indices start at zero.
+5. 完成 runs after the final sample. Slow paths skip stale intermediate frames. Avoid estimating elapsed time by counting actions.
+
+Simulation uses virtual time. Try the [progress bar recipe](https://z2bguoguo.github.io/LiveWeave/en/recipes.html) to observe real timing. Target services and browser rendering may update more slowly than the curve.
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/overlay.html
+
+# Canvas and OBS
+
+Edit in the dashboard. Broadcast the overlay only. Keep account windows and private controls off stream.
+
+## Place your first layer
+
+1. In 展示设计, choose a resolution or enter integer dimensions from 1 to 8192 per side. Try 1920 × 1080 landscape or 1080 × 1920 portrait.
+2. Set canvas background opacity to zero. Give a rectangle its own background opacity to make a translucent panel without fading the text. Overall layer opacity affects content too.
+3. Right-click empty space. Place a 480 × 360 list at X=64, Y=120. Drag the lower-right corner to resize or enter exact values.
+4. Assign unique names. Right-click to change stacking order. Check bindings after copying or renaming a target.
+5. Save with Ctrl+S. Open the [overlay](http://127.0.0.1:17861/overlay) and inspect it before adding a browser source.
+
+## Nine widgets
+
+| Widget | Setup |
+| --- | --- |
+| 文本 / 富文本 | Insert variables. Select spans for size, color, bold, italics, highlight, underline or strike-through. |
+| 图片 | Use a local image, avatar or gift image. Set fit and circular cropping. |
+| 矩形 | Create a background panel with rounded corners. |
+| 列表 | Bind a list and define a [row template](https://z2bguoguo.github.io/LiveWeave/en/lists.html). |
+| 进度条 | Supply a numeric value and positive maximum. Show units in another text layer. |
+| 时钟 | Try `HH:mm:ss` or `YYYY-MM-DD HH:mm`. MM is month, mm is minute. |
+| 通知弹窗 | Target an [animated alert](https://z2bguoguo.github.io/LiveWeave/en/notifications.html) by name. |
+| 手动按钮 | Bind a manual event. Drag in the editor and click in the overlay or OBS Interact. |
+
+PNG, JPEG, GIF and WebP uploads are limited to 5 MiB each. Test with a local image before diagnosing a missing remote avatar.
+
+## OBS source
+
+```text
+http://127.0.0.1:17861/overlay
+```
+
+Add a Browser Source with Local file disabled. Match the width and height to your canvas. Put a colored scene underneath to check transparency. If cropped, check the browser viewport, OBS transform and layer coordinates in that order.
+
+Reuse one source where possible. Each open instance can play audio. Unloading a source between scenes can lose transient notifications.
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/lists.html
+
+# Queues and scrolling
+
+Several widgets can show the same list with separate templates and scroll positions.
+
+| Identifier | Example | Meaning |
+| --- | --- | --- |
+| List name | `queue` | Data used by append, remove, length and list binding |
+| Widget name | `waiting` | Target of a scroll action |
+| Row ID | `request-42` | Stable across reordering and deletions of other rows |
+| Index | 1, 2, 3 | Display order, recalculated after edits |
+
+## Store and display
+
+1. In 列表入队, enter a name and a template. Store only the message if the row template already prints the username.
+2. A limit of 0 keeps every row. A limit of 50 retains only the latest 50 after that append. Check every writer to a shared list, especially older flows.
+3. A blank ID generates a unique value. Custom IDs must be unique in the list and at most 128 characters. A viewer ID alone prevents a second simultaneous entry.
+4. Bind the widget to `queue`. Insert index, row username and row content. Save a local score before append to display that historical value per row.
+5. Inspect IDs and remove individual rows in 运行台. 列表操作 removes the first or last row, reverses order or clears the list.
+
+## Automatic behavior
+
+Set 自动滚到底 (follow bottom) and 上下翻阅 (browse) independently. Add enough rows to overflow the view first.
+
+| Mode | Behavior |
+| --- | --- |
+| 关闭 | Off |
+| 固定间隔 | Repeat in milliseconds, minimum 100 |
+| 列表变化时 | Trigger on a change in row data, size or order |
+| 变化后延迟 | Restart the delay after each change |
+
+Try following after 800 ms of quiet at speed 0. Browse every 45000 ms at 80 pixels per second with a 2000 ms pause at the top. For 1200 pixels of travel a round trip takes about 32 seconds.
+
+Simultaneous requests follow the bottom first, then move up, pause and return. Repeated pending requests of the same kind coalesce.
+
+## Target a specific row
+
+Connect append execution to 列表视图滚动. Pick widget `waiting`, choose 列表项 ID and connect the new row ID from append. Other targets include top, bottom and an absolute pixel offset from the top.
+
+Zero speed jumps immediately. Offsets clamp to the available range. Missing IDs leave the current position unchanged. An explicit command interrupts current automatic motion and clears pending requests. Future automatic triggers still run.
+
+Unlimited rows consume database space, memory and rendering time. Keep a separate cumulative counter when only recent rows need to be displayed.
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/notifications.html
+
+# Alerts and audio
+
+## Create a gift alert
+
+1. Place 通知弹窗 on the canvas and name it `giftToast`. Insert the event username, gift and quantity. Add an avatar if available.
+2. Start with fixed display for 4 seconds, zero delay and 350 ms transitions. Use 预览弹窗 to inspect the layout.
+3. Wire 礼物 to the notification action and choose `giftToast`. Leave 替换文字 blank to keep the rich template. A nonempty value replaces the text for that invocation.
+4. Save and open the overlay. Simulation shows the command. For an offline live test, connect a manual button to an alert with fixed replacement text.
+
+## Motion and bursts
+
+Directional movement crosses the canvas. Slide-in animations arrive at the widget position. Fade, scale, bounce and fixed display are also available. Duration and delay use seconds, transitions use milliseconds, and slide distance uses pixels.
+
+Choose 依次排队 to queue up to 40 items including the current alert, 立即替换 for newest first, or 显示时忽略 to discard messages while busy.
+
+## Play sound once
+
+Upload WAV, MP3, OGG or M4A up to 16 MiB per file. Preview it, wire 播放音效 after the alert and start low on the 0–100 volume scale.
+
+- 展示页 / OBS plays in each loaded overlay. Check the OBS mixer and close duplicate pages.
+- 管理页 plays in the dashboard. Keep it open and interact with the page if autoplay is blocked.
+
+Execution sends commands in order without waiting for audio or animation to finish. Insert a delay for a fixed offset. An alert queue does not automatically schedule its accompanying audio.
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/game.html
+
+# Game capture
+
+The portable Windows build includes [bilizzzplugin](https://github.com/z2bguoguo/bilizzzplugin). A source checkout alone does not contain the native helper. Visual estimates can be affected by HUD effects. Start with logs or an alert.
+
+## Select an input
+
+Use Windows 10 2004 or later with the x64 Visual C++ 2015–2022 runtime. In 外设, select 血条检测, refresh windows and verify the game title and PID. Reselect after a restart. If the game is elevated, request administrator capture for the helper and approve the Windows prompt. Protected windows may still be blank.
+
+Alternatively, route only the intended game image to the OBS virtual camera and select its DirectShow input. Check that it is not a physical camera. Cropping or scaling changes the calibration.
+
+## Calibrate the bar
+
+1. Connect, open 可视化调整 and pause on a stable frame. Pausing the preview does not stop detection.
+2. At full health, mark the entire bar track. Exclude borders, glow, adjacent bars and portraits. Do not mark just the filled portion.
+3. Apply and check frame size, region, percentage and measured FPS at full, half and low health.
+4. For a constant offset, check the rectangle and direction first. For jitter, tune color, thresholds, confirmation frames and cooldown one at a time.
+5. Close the editor to stop preview refresh. The first stable reading establishes a baseline.
+
+## Numeric OCR
+
+Select 数字 OCR and pick light-on-dark or dark-on-light. Crop a single line containing two integers and a separator. Exclude icons and units. For `25/100` select a trailing denominator. For `100:25` choose a colon and leading denominator. Both should read 25%.
+
+Read `currentHp`, `maxHp` and `hp`. Zero denominators, unreadable text and current values above the maximum count as unknown. Never interpret a failed reading as zero health. A changed maximum resets the baseline.
+
+## Zenless Zone Zero character changes
+
+Enable large-portrait numbering. Mark only the active portrait in the upper left. Switch through three party members and allow each to stabilize. IDs follow first appearance, or supply three distinct positive integers before connecting. Reconnect to learn a new team. These are session labels.
+
+绝区零 · 切换角色 supplies `characterId`, `previousId` and `time`. Initial recognition does not count as a switch. Reduce tolerance if two characters merge. Check the crop for animated elements if one character receives different IDs.
+
+## Events
+
+Damage, healing, any change, entering low health and reaching zero can overlap. Bind only the event you intend to count. A fall from 80% to 65% yields `hp` 65, `previousHp` 80, `deltaHp` −15 and `amountHp` 15.
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/plugins.html
+
+# Devices and plugins
+
+Chat, queues and OBS work without hardware. Use authorized devices, test with simulated output and keep independent controls available. A remote command may not arrive after disconnection.
+
+## Optional integrations
+
+| Plugin | Setup | First check |
+| --- | --- | --- |
+| Home Assistant | Service root, long-lived token and optional entity | Read a test entity. Its first read is the baseline, then changes are checked about every three seconds. |
+| OpenRGB | Enable SDK Server, typically `127.0.0.1:6742` | Inspect zero-based controller IDs. Disconnecting does not restore old effects. |
+| Game capture | Game window or OBS input | [Calibrate](https://z2bguoguo.github.io/LiveWeave/en/game.html) and log events. |
+| DG-LAB | Compatible app or Windows browser Bluetooth | Confirm the intended session on a trusted network or browser. |
+| YOKONEX | Configured game and authorized app session | Confirm account and connection state. |
+
+Choose the family before choosing an action on 设备. Available fields follow the action. See the [Chinese compatibility notes](https://github.com/z2bguoguo/LiveWeave/blob/main/PERIPHERALS.md).
+
+## Install or remove
+
+1. Exit and back up `data` and your custom plugins. Review code, helper processes and dependencies. Extensions run unsandboxed with your user privileges.
+2. Merge files beside `start.cmd`. The path is `plugins/category/folder/index.js`, for example `plugins/logic/double/index.js`. Avoid nested plugins directories.
+3. Keep bundled folders intact. The active version loads before the launch directory. Avoid duplicate folder names or IDs.
+4. Restart, refresh the dashboard and OBS source, then check the appropriate menu. Test without external side effects.
+5. Remove dependent nodes and layers before uninstalling. Save, exit, move the custom folder aside and restart.
+
+The six directories are `platforms` (connections), `triggers` (event sources), `logic` (calculations), `outputs` (actions), `devices` (integrations) and `widgets` (overlay layers). User-installed extensions are outside the package signature. Never embed credentials in a client module or example.
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/develop.html
+
+# Write a plugin
+
+## A working calculation
+
+Create `plugins/logic/double/index.js`. No additional dependency is needed.
+
+```js
+export default {
+  id: 'double',
+  label: 'Double',
+  hint: 'Multiply an input by two.',
+  defaults: { amount: '3' },
+  fields: {
+    amount: { label: 'Amount', type: 'number', socket: true, hint: 'Accepts a numeric port.' }
+  },
+  ports: ['out'],
+  run({ get, check }) {
+    return check(Number(get('amount')) * 2)
+  }
+}
+```
+
+Restart and search for Double. Connect its output to the value of 写入变量 named `testDouble`. Wire a manual trigger directly to that write action. Save and press the button. Expect 6. Connect a constant 5 to Amount and expect 10.
+
+## Contract
+
+- Export an ES module default object. IDs start with a letter and contain up to 48 ASCII letters, digits or underscores. Logic and output IDs share a namespace. Keep widget labels unique.
+- Define initial inputs in `defaults` and labels, hints, types, options and sockets in `fields`. Never put secrets in defaults.
+- Pure calculations use `out`. Executable nodes use `next` or branch to `yes` and `no`. Read dependencies via `get`. Use `check` to reject invalid numbers.
+- Asynchronous outputs should honor `signal`. Returning `false` stops a path. Third-party outputs are skipped by default in simulation. Only opt in when side effects are isolated.
+
+## Lifecycle
+
+| Category | Entry points |
+| --- | --- |
+| Trigger | Specify group, ports, fields and parameters. Return cleanup from each enabled node's `bind`. Use `start` for service-level listeners. |
+| Platform | `create` returns `start` and `stop`. Call `emit`, define `liveEvents` and narrow ports with `eventFields`. |
+| Device | Declare settings, actions and variables. Implement connection, disconnection, execution and synchronous status. |
+| Widget | Return elements from `render` using the provided `h`. The entry runs in a browser, so avoid Node-only imports. |
+
+For platform-specific events specify `source: "live"` and the platform ID. Keep credentials out of browser-visible descriptors, panels and status. If repeated saves multiply events, check listener cleanup.
+
+See [plugin examples](https://github.com/z2bguoguo/LiveWeave/blob/main/PLUGINS.md), [the loader](https://github.com/z2bguoguo/LiveWeave/blob/main/extensions.js) and [the engine](https://github.com/z2bguoguo/LiveWeave/blob/main/engine.js).
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/maintenance.html
+
+# Data and verification
+
+## Back up or move
+
+Ctrl+S saves flows and layouts. Variables, queues, visibility and content overrides are batched into SQLite about every 500 ms. Connections, outstanding waits and temporary authorizations are not portable.
+
+| Default path | What to do |
+| --- | --- |
+| `data/studio.sqlite` | Copy the entire data directory after exit. It holds configuration, runtime state and uploaded media. |
+| `plugins/` | Copy only independently installed plugin folders. |
+| `logs/` | Keep if needed. Redact before sharing. |
+| `.updates/` | Configure mirrors again rather than mixing program versions. |
+
+Save, disconnect and stop with Ctrl+C. Close every process using the data directory. Copy it outside the installation, honoring any `DATA_DIR` override. Extract a fresh release into an empty directory, verify it and restore the backup there. Keep the old folder until flows, images and queues open correctly. Reconnect accounts and integrations.
+
+## Updates
+
+Click the version label in a Windows portable session launched via `start.cmd`. Enable automatic checks or choose 检查更新 and download. Restart after 待重启. Development runs cannot install portable updates.
+
+Configure up to five trusted HTTPS mirror prefixes, one per line. Each must accept a full GitHub URL after its prefix. Direct access is the fallback. Leave the list empty for direct downloads. Do not include credentials or query strings. Earlier versions can still refer to the prior repository name. Use [Releases](https://github.com/z2bguoguo/LiveWeave/releases/latest) if checking fails.
+
+## Offline verification
+
+From the folder containing `start.cmd` in a trusted, freshly extracted release, run in PowerShell:
+
+```powershell
+.\node.exe .\update.js --verify
+```
+
+Success prints a Sigstore verification message, build number and SHA-256. This verifies the current directory. The launcher may run a newer version from a different location. Client verification uses bundled trust material offline.
+
+The aggregate digest covers the shipped files. Installed-mode checks exclude the signature itself, runtime data, logs, update directories and separately installed plugin directories. Changes to bundled plugins matter. This is distinct from Windows Authenticode. A bundled verifier cannot establish trust in itself if it has been replaced.
+
+On failure keep the data, check for missing files or mixed versions and obtain a clean archive from a trusted source. Never disable verification to silence the error.
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/faq.html
+
+# Troubleshooting
+
+Run the [starter simulation](https://z2bguoguo.github.io/LiveWeave/en/start.html) to test logic. Then use a saved manual button to write a log. Add the streaming connection, OBS and external services one at a time.
+
+## The page is blank
+
+Check the first error in the terminal and whether another instance occupies the port. Visit the exact local address printed there. The dashboard is at the root. An empty transparent `/overlay` may be working normally. Hard refresh the dashboard with Ctrl+F5. Check for mixed program versions. Keep the original database and isolate problems in a fresh directory.
+
+## An event is missing
+
+| Observation | Check |
+| --- | --- |
+| No runtime event | Session, room number, live status, access mode |
+| Event but no state change | Enabled flag, save status, execution wires, conditions, cooldown and errors |
+| State changes but widget does not | Scope, layer name, text overrides and visibility |
+| Works in browser only | OBS URL, port, dimensions, scene visibility and source cache |
+| Duplicate actions | Copied triggers, wildcard handlers, shared hotkeys and multiple audio pages |
+
+## Timing and lists
+
+- Confirm the list overflows. Try a 50-pixel command at zero speed. Repeated changes may keep restarting a delay.
+- Check every append limit on a shared list. A positive limit at any writer can trim history.
+- For identical rows, replace the latest event with row fields. Snapshot local values before append.
+- Wire both the per-frame execution port and the curve value. Check slow downstream actions.
+- For hotkeys leave text fields and check scope, conflicts and Windows registration logs.
+
+## Capture, sound and extensions
+
+Refresh stale window selections. Check privileges and input source for blank capture. Pause the preview to inspect the crop. Verify playback destination and mixer before replacing audio. If a plugin is missing, inspect the first terminal error and its `index.js` path.
+
+## Report a reproducible problem
+
+In 运行台 find the current log file. Enable 调试模式 for one reproduction, note the local time and switch it off again. Logs rotate by date and size, about 10 MiB per file with up to 14 files by default.
+
+In [Issues](https://github.com/z2bguoguo/LiveWeave/issues) include build, Windows version, plugin, minimal flow, sample input, expected and actual results. Share only relevant lines. Remove cookies, tokens, QR codes, messages, user IDs, private addresses and local paths.
+
+---
+
+Source: https://z2bguoguo.github.io/LiveWeave/en/contribute.html
+
+# Contribute
+
+Documentation, translations, examples, plugins and tests are welcome. Read the [contribution guide](https://github.com/z2bguoguo/LiveWeave/blob/main/CONTRIBUTING.md).
+
+## Run the source
+
+Use Node.js 24 at the repository root. The source checkout excludes the bundled Windows helpers and separate game capture package.
+
+```sh
+npm ci
+npm test
+npm start
+```
+
+The start command builds the frontend before launching. Use a separate data directory and port for tests. Start with simulated events and logs.
+
+## Edit the handbook
+
+```sh
+npm --prefix docs ci
+npm --prefix docs run dev
+npm --prefix docs run build
+```
+
+Use the local `/LiveWeave/` URL printed by the development server. Keep corresponding filenames in both languages. Update navigation and test search, language switching, return links and examples.
+
+## AI resources
+
+[Source map](https://github.com/z2bguoguo/LiveWeave/blob/main/llm.md) · [Index](https://z2bguoguo.github.io/LiveWeave/llms.txt) · [Full bilingual text](https://z2bguoguo.github.io/LiveWeave/llms-full.txt). These resources use public material only. Do not upload databases or session data.

@@ -1,0 +1,1 @@
+import{_ as i,o as a,c as s,a2 as e}from"./chunks/framework.DIJaI3IJ.js";const c=JSON.parse('{"title":"安装与首次运行","description":"","frontmatter":{},"headers":[],"relativePath":"start.md","filePath":"start.md"}'),l={name:"start.md"};function h(r,t,o,d,n,p){return a(),s("div",null,[...t[0]||(t[0]=[e("",16)])])}const E=i(l,[["render",h]]);export{c as __pageData,E as default};

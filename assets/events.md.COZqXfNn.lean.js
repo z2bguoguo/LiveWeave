@@ -1,0 +1,1 @@
+import{_ as d,o as e,c as r,a2 as a}from"./chunks/framework.DIJaI3IJ.js";const p=JSON.parse('{"title":"触发器与字段参考","description":"","frontmatter":{},"headers":[],"relativePath":"events.md","filePath":"events.md"}'),o={name:"events.md"};function i(l,t,n,c,h,s){return e(),r("div",null,[...t[0]||(t[0]=[a("",10)])])}const u=d(o,[["render",i]]);export{p as __pageData,u as default};

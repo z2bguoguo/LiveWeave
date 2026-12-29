@@ -1,0 +1,1 @@
+import{_ as a,o as e,c as r,a2 as d}from"./chunks/framework.DIJaI3IJ.js";const b=JSON.parse('{"title":"展示设计与 OBS","description":"","frontmatter":{},"headers":[],"relativePath":"overlay.md","filePath":"overlay.md"}'),o={name:"overlay.md"};function l(i,t,s,n,h,c){return e(),r("div",null,[...t[0]||(t[0]=[d("",11)])])}const m=a(o,[["render",l]]);export{b as __pageData,m as default};
