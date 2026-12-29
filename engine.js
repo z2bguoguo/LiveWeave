@@ -155,6 +155,9 @@ export function validate(c) {
         !supports(platformFor(n.data.event, n.data.platform), n.data.event)
       )
         throw Error("事件或所属直播平台未加载，请重新选择");
+      if (n.type === "event")
+        modules.triggers[n.data.event]?.validate?.(n.data);
+      else modules.logic[n.type]?.validate?.(n.data);
       if (
         n.type === "device" &&
         (!Object.hasOwn(peripherals, n.data.family) ||
@@ -198,8 +201,10 @@ export function engine(state, output, journal, simulation = false) {
   return async function run(f, start, e, signal) {
     const c = { e, ...state, local: {}, now: Date.now() },
       nodes = new Map(f.nodes.map((n) => [n.id, n]));
-    let current = start,
-      cache = new Map(),
+    const values = new Map();
+    let steps = 0,
+      iterations = 0;
+    let cache = new Map(),
       stack = new Set();
     function input(n, k) {
       const value = resolveInput(n, k);
@@ -222,6 +227,8 @@ export function engine(state, output, journal, simulation = false) {
         return k === "template" ? render(n.data[k], c) : expr(n.data[k], c);
       const src = nodes.get(l.source);
       if (src.type === "event") return read(e, l.sourceHandle);
+      if (!spec[src.type][3].includes("out"))
+        return read(values.get(src.id), l.sourceHandle);
       if (stack.has(src.id)) throw Error("数据连线循环");
       if (cache.has(src.id)) return cache.get(src.id);
       stack.add(src.id);
@@ -250,86 +257,112 @@ export function engine(state, output, journal, simulation = false) {
       stack.delete(src.id);
       return x;
     }
-    const seen = new Set();
-    while (current && !signal.aborted) {
-      if (seen.has(current.id)) throw Error("执行线循环");
-      seen.add(current.id);
-      cache.clear();
-      const n = current,
-        d = n.data,
-        get = (k) => input(n, k),
-        name = render(d.name ?? "", c);
-      if (
-        bad(name) ||
-        name.length > 128 ||
-        (name &&
-          !Object.hasOwn(state.v, name) &&
-          Object.keys(state.v).length >= 2000) ||
-        (n.type === "push" &&
-          !Object.hasOwn(state.lists, name) &&
-          Object.keys(state.lists).length >= 100)
-      )
-        throw Error("名称无效");
-      const started = performance.now();
-      journal?.trace("node.begin", { node: n.id, kind: n.type });
-      if (spec[n.type][1] === 2)
-        journal?.info("node.action", { id: n.id, kind: n.type });
-      let port = "next";
-      const branch = (b) => (port = b ? "yes" : "no");
-      if (n.type !== "event") {
-        const plugin = modules.logic[n.type] || modules.outputs[n.type];
-        const readInput = (key, field = plugin.fields?.[key]) => {
-          if (f.edges.some((l) => l.target === n.id && l.targetHandle === key))
-            return get(key);
-          if (field?.type === "template")
-            return render(d[key] ?? field.default ?? "", c);
-          if (
-            field?.type === "number" ||
-            field?.type === "expression" ||
-            ["value", "ms"].includes(key)
-          )
-            return get(key);
-          return d[key] ?? field?.default;
-        };
-        if (simulation && plugin.local) {
-          output("simulation", plugin.label);
-        } else {
-          const result = plugin.run({
-            n,
-            d,
-            c,
-            e,
-            get,
-            name,
-            read,
-            check,
-            call,
-            expr,
-            render,
-            output,
-            signal,
-            branch,
-            gates,
-            peripherals,
-            inputFields,
-            readInput,
-          });
-          const next = result?.then ? await result : result;
-          if (next === false) return;
-          if (typeof next === "string") port = next;
+    return walk(start, new Set());
+    async function walk(current, seen) {
+      while (current && !signal.aborted) {
+        if (++steps > (simulation ? 20000 : 1000000))
+          throw Error("单次蓝图执行步数超限，请缩短循环或曲线");
+        if (seen.has(current.id)) throw Error("执行线循环");
+        seen.add(current.id);
+        cache.clear();
+        const n = current,
+          d = n.data,
+          get = (k) => input(n, k),
+          name = render(d.name ?? "", c);
+        if (
+          bad(name) ||
+          name.length > 128 ||
+          (name &&
+            !Object.hasOwn(state.v, name) &&
+            Object.keys(state.v).length >= 2000) ||
+          (n.type === "push" &&
+            !Object.hasOwn(state.lists, name) &&
+            Object.keys(state.lists).length >= 100)
+        )
+          throw Error("名称无效");
+        const started = performance.now();
+        journal?.trace("node.begin", { node: n.id, kind: n.type });
+        if (spec[n.type][1] === 2)
+          journal?.info("node.action", { id: n.id, kind: n.type });
+        let port = "next";
+        const branch = (b) => (port = b ? "yes" : "no");
+        if (n.type !== "event") {
+          const plugin = modules.logic[n.type] || modules.outputs[n.type];
+          const readInput = (key, field = plugin.fields?.[key]) => {
+            if (
+              f.edges.some((l) => l.target === n.id && l.targetHandle === key)
+            )
+              return get(key);
+            if (field?.type === "template")
+              return render(d[key] ?? field.default ?? "", c);
+            if (
+              field?.type === "number" ||
+              field?.type === "expression" ||
+              ["value", "ms"].includes(key)
+            )
+              return get(key);
+            return d[key] ?? field?.default;
+          };
+          if (simulation && plugin.local) {
+            output("simulation", plugin.label);
+          } else {
+            const bodyEdge = f.edges.find(
+              (l) => l.source === n.id && l.sourceHandle === "body",
+            );
+            const publish = (data) => {
+              values.set(n.id, data);
+              cache.clear();
+            };
+            const body = async () => {
+              if (++iterations > (simulation ? 10000 : 500000))
+                throw Error("循环或曲线总次数超限");
+              if (iterations % 100 === 0)
+                await new Promise((resolve) => setImmediate(resolve));
+              c.now = Date.now();
+              if (bodyEdge)
+                await walk(nodes.get(bodyEdge.target), new Set(seen));
+              cache.clear();
+            };
+            const result = plugin.run({
+              publish,
+              body,
+              simulation,
+              n,
+              d,
+              c,
+              e,
+              get,
+              name,
+              read,
+              check,
+              call,
+              expr,
+              render,
+              output,
+              signal,
+              branch,
+              gates,
+              peripherals,
+              inputFields,
+              readInput,
+            });
+            const next = result?.then ? await result : result;
+            if (next === false) return;
+            if (typeof next === "string") port = next;
+          }
         }
+        const edge = f.edges.find(
+          (l) => l.source === n.id && l.sourceHandle === port,
+        );
+        journal?.trace("node.end", {
+          node: n.id,
+          kind: n.type,
+          port,
+          next: edge?.target,
+          ms: +(performance.now() - started).toFixed(3),
+        });
+        current = nodes.get(edge?.target);
       }
-      const edge = f.edges.find(
-        (l) => l.source === n.id && l.sourceHandle === port,
-      );
-      journal?.trace("node.end", {
-        node: n.id,
-        kind: n.type,
-        port,
-        next: edge?.target,
-        ms: +(performance.now() - started).toFixed(3),
-      });
-      current = nodes.get(edge?.target);
     }
   };
 }

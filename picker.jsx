@@ -459,25 +459,36 @@ function buildCreation() {
         ),
       ),
     ],
-    ["条件与流程", byType(["branch", "chance", "gate", "delay", "choose"])],
+    [
+      "条件与流程",
+      byType(["branch", "chance", "gate", "delay", "choose", "loop", "curve"]),
+    ],
     [
       "数据与运算",
       byType(
         Object.keys(spec).filter(
           (k) =>
             spec[k][1] === 1 &&
-            !["branch", "chance", "gate", "delay", "choose"].includes(k),
+            ![
+              "branch",
+              "chance",
+              "gate",
+              "delay",
+              "choose",
+              "loop",
+              "curve",
+            ].includes(k),
         ),
       ),
     ],
-    ["变量与列表", byType(["set", "add", "local", "push", "shift"])],
+    ["变量与列表", byType(["set", "add", "local", "push", "shift", "scroll"])],
     [
       "展示与输出",
       byType(
         Object.keys(spec).filter(
           (k) =>
             spec[k][1] === 2 &&
-            !["set", "add", "local", "push", "shift"].includes(k),
+            !["set", "add", "local", "push", "shift", "scroll"].includes(k),
         ),
       ),
     ],

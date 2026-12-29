@@ -182,7 +182,7 @@ export function install(category, p) {
     hints[id] = p.hint || label;
   }
 }
-export const flowPorts = ["next", "yes", "no"];
+export const flowPorts = ["next", "yes", "no", "body"];
 export const isPure = (k) => spec[k]?.[3].includes("out");
 export function hasSocket(type, d, k) {
   const plugin =
@@ -208,6 +208,17 @@ export function inputFields(type, d) {
       "family",
       "action",
       ...(peripherals[d.family]?.actions[d.action] || []),
+    ];
+  if (type === "scroll")
+    return [
+      "listId",
+      "destination",
+      ...(d.destination === "像素"
+        ? ["pixels"]
+        : d.destination === "列表项 ID"
+          ? ["itemId"]
+          : []),
+      "speed",
     ];
   if (type === "fn" && d.func === "random") return ["func"];
   if (type === "event")

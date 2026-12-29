@@ -28,7 +28,13 @@ test("已有 SQLite 数据时，首个客户端无需预热即可收到完整且
   await new Promise((done) => socket.close(done));
   const base = "http://127.0.0.1:" + port;
   const child = spawn(process.execPath, ["server.js"], {
-    env: { ...process.env, DATA_DIR: dir, LOG_DIR: dir, PORT: String(port), APP_ROOT: "" },
+    env: {
+      ...process.env,
+      DATA_DIR: dir,
+      LOG_DIR: dir,
+      PORT: String(port),
+      APP_ROOT: "",
+    },
     stdio: ["ignore", "ignore", "inherit"],
   });
   const closed = once(child, "close");
@@ -51,12 +57,17 @@ test("已有 SQLite 数据时，首个客户端无需预热即可收到完整且
   }
   assert.equal(response.status, 200);
   let frame = "";
-  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+  for await (const chunk of response.body.pipeThrough(
+    new TextDecoderStream(),
+  )) {
     frame += chunk;
     if (frame.includes("\n\n")) break;
   }
   const { state } = JSON.parse(frame.split("\n\n")[0].slice("data: ".length));
-  for (const key of Object.keys(saved)) assert.deepEqual(state[key], saved[key]);
+  assert.ok(state.lists.queue[0].id);
+  saved.lists.queue[0].id = state.lists.queue[0].id;
+  for (const key of Object.keys(saved))
+    assert.deepEqual(state[key], saved[key]);
   assert.deepEqual(state.last, {});
   assert.deepEqual(state.streams, {});
   assert.equal(state.devices.dg.bleSession, false);

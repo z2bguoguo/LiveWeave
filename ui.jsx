@@ -1,3 +1,4 @@
+import { CurveEditor } from "./curve.jsx";
 import {
   views,
   NoticeLayer,
@@ -32,6 +33,7 @@ import React, {
   useContext,
   createContext,
 } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   ReactFlow,
@@ -148,7 +150,7 @@ const titles = {
   func: "函数",
   method: "操作",
   template: "模板",
-  limit: "最大行数",
+  limit: "行数限额",
   percent: "概率 %",
   op: "运算符",
   path: "字段路径",
@@ -334,6 +336,12 @@ function Block({ id, type, data: d }) {
       "": "请选择音效",
       ...Object.fromEntries(sounds.map((v) => [v.id, v.name])),
     },
+    listId: {
+      "": "请选择列表",
+      ...Object.fromEntries(
+        widgets.filter((v) => v.kind === "列表").map((v) => [v.id, v.id]),
+      ),
+    },
     noticeId: {
       "": "请选择弹窗",
       ...Object.fromEntries(
@@ -362,7 +370,12 @@ function Block({ id, type, data: d }) {
     <div
       className="block"
       title={hints[type]}
-      style={{ "--tone": colors[cat] }}
+      style={{
+        "--tone": colors[cat],
+        width: ["curve", "loop", "scroll", "push"].includes(type)
+          ? 286
+          : undefined,
+      }}
     >
       <strong
         title={type === "event" ? optionHelp("event", d.event) : hints[type]}
@@ -423,6 +436,15 @@ function Block({ id, type, data: d }) {
       {keys.map((k) => {
         const field = fieldsFor[k],
           caption = field?.label || titles[k] || k;
+        if (field?.type === "curve")
+          return (
+            <CurveEditor
+              key={k}
+              points={d.points}
+              mode={d.interpolation}
+              on={(points) => edit(id, { points })}
+            />
+          );
         const linked = flow.edges.some(
           (e) => e.target === id && e.targetHandle === k,
         );
@@ -515,7 +537,7 @@ function Block({ id, type, data: d }) {
                   portNames[k] ||
                   titles[k] ||
                   k
-            : titles[k]}
+            : plugin?.portNames?.[k] || titles[k] || k}
           {port(k)}
         </section>
       ))}
@@ -703,7 +725,7 @@ function Blueprint({ c, set, idx, setIdx, waves, onTest, place }) {
         ...d,
       };
     }
-    if ("action" in d || "func" in d || "family" in d) {
+    if ("destination" in d || "action" in d || "func" in d || "family" in d) {
       const nodes = flow.nodes.map((n) =>
         n.id === id ? { ...n, data: { ...n.data, ...d } } : n,
       );
@@ -1144,6 +1166,7 @@ function Stage({ c, state, scale = 1, active, drag, selection }) {
           try {
             return plugin.render({
               h: React.createElement,
+              React,
               w,
               data: context,
               content,
@@ -1587,8 +1610,23 @@ function Designer({ c, set, state, focus }) {
                 预览弹窗
               </button>
             )}
-            {Object.entries(views.get(w.kind)?.properties || {}).map(([k, v]) =>
-              f(k, v.label, v.options, v.type),
+            {Object.entries(views.get(w.kind)?.properties || {}).map(
+              ([k, v]) => {
+                const defaults = views.get(w.kind).defaults || {};
+                const values = { ...defaults, ...w };
+                if (v.when) {
+                  const [key, mode] = v.when;
+                  if (mode ? values[key] !== mode : values[key] === "关闭")
+                    return null;
+                }
+                return field(values, change, k, v.label, v.options, v.type);
+              },
+            )}
+            {w.kind === "列表" && (
+              <p>
+                间隔最短 100
+                毫秒。连续变化会重新计时。两项同时触发时，先滚到底，再翻到顶部，停留后返回底部。
+              </p>
             )}
             {w.kind === "手动按钮" && (
               <>
@@ -1944,6 +1982,12 @@ function Monitor({ c, live }) {
               </h3>
               {a.map((r, index) => (
                 <div className="line" key={index}>
+                  <small
+                    title="列表项 ID"
+                    style={{ userSelect: "text", overflowWrap: "anywhere" }}
+                  >
+                    {r.id}
+                  </small>
                   {r.text}
                   <button onClick={() => api("queue", { name, index })}>
                     <X />
@@ -2236,7 +2280,12 @@ function App({ info }) {
       const dg = frame.state?.devices?.dg ?? frame.state?.device ?? {};
       state.device = dg;
       state.devices = { ...state.devices, dg };
-      update({ ...frame, state });
+      if (frame.scroll) {
+        flushSync(() => update({ ...frame, state }));
+        window.dispatchEvent(
+          new CustomEvent("studio-scroll", { detail: frame.scroll }),
+        );
+      } else update({ ...frame, state });
     };
     if (overlay)
       ev.addEventListener("config", async () =>

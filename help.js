@@ -22,7 +22,7 @@ const eventHelp = {
   strength: "收到 DG-LAB 通道状态变化时触发，反馈字段随协议而异。",
   device: "DG-LAB 配对、断开或更新设备列表时触发。",
   key: "按下录制的组合键后执行。通向急停时限定在管理页。",
-  timer: "按照设定间隔重复执行，最短间隔为 500 毫秒。",
+  timer: "按设定间隔重复执行或只触发一次，最短间隔为 500 毫秒。",
   manual: "点击运行台或展示页中绑定的按钮执行，支持传入数字。",
   raw: "按平台原始命令名称匹配，留空接收全部直播命令。",
   any: "接收所有直播事件，不含外设、定时器与本地按钮。",
@@ -101,6 +101,18 @@ export function optionHelp(k, v, label) {
       "。切换后默认选中第一项。"
     );
   return {
+    interpolation: {
+      线性: "相邻点之间匀速变化。",
+      平滑: "相邻点之间缓入缓出。",
+      保持: "保持前一点的值，直到下个关键帧。",
+    },
+    destination: {
+      顶部: "回到起点。",
+      底部: "滚到列表末尾。",
+      像素: "从顶部起算的像素偏移。",
+      "列表项 ID": "按行编号定位，尽量与视口上方对齐。",
+    },
+    timerMode: { 重复: "按间隔持续触发。", 仅一次: "启用或保存后只触发一次。" },
     event: eventHelp,
     op: opHelp,
     func: fnHelp,
@@ -128,7 +140,7 @@ const fields = {
   op: "选择如何组合左值与右值。",
   func: "选择应用于输入的函数。",
   percent: "输入 0 到 100，数值越大，走“是”分支的概率越高。",
-  limit: "保留最近的行数，范围 1 到 500，超出时移除最早记录。",
+  limit: "填 0 不限行数。填正整数保留最近的指定行数，超出时移除最早记录。",
   method: "选择对目标列表执行的操作，修改会保存在本机。",
   family: "先选择外设类别，再选择操作。",
   action: "可选操作和所需参数由当前设备决定。",
@@ -176,6 +188,8 @@ export function fieldHelp(type, d, k, output = false) {
           ? modules.devices[d.family]
           : modules.outputs[type] || modules.logic[type]
         )?.fields?.[k];
+  const port = (modules.logic[type] || modules.outputs[type])?.portNames?.[k];
+  if (output && port) return port + " · " + hints[type];
   if (field && !output) return field.hint || field.label;
   if (output && type === "event" && k !== "next") {
     const desc =

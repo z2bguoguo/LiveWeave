@@ -146,6 +146,16 @@ let config = migrate(load("config", initial)),
   keys = [],
   abort = new AbortController(),
   busy = 0;
+// Old queues predate stable row identifiers. Persist the migration only once.
+let upgraded = false;
+for (const list of Object.values(state.lists)) {
+  for (const row of list)
+    if (row.id == null || row.id === "") {
+      row.id = crypto.randomUUID();
+      upgraded = true;
+    }
+}
+if (upgraded) put("state", persistentState(state));
 const logs = [],
   clients = new Set();
 let ips = [];
@@ -178,13 +188,13 @@ const devices = Object.create(null),
   platforms = Object.create(null),
   settings = {},
   cleanup = [];
-function snapshot() {
+function snapshot(scroll) {
   // The initial SSE message is sent before the periodic publisher runs.
   syncDevices();
   const source = Object.entries(sources)
     .map(([id, text]) => modules.platforms[id].label + " · " + text)
     .join("　");
-  return JSON.stringify({ state, logs, source, sources, keys });
+  return JSON.stringify({ state, logs, source, sources, keys, scroll });
 }
 for (const [category, instances] of [
   ["devices", devices],
@@ -267,6 +277,12 @@ function output(k, v, signal, initialDevice) {
     const result = driver.execute(v, signal, initialDevice ?? null);
     if (result?.then) return result.then(syncDevices);
     syncDevices();
+  }
+  if (k === "scroll") {
+    if (!config.widgets.some((w) => w.kind === "列表" && w.id === v.id))
+      throw Error("列表组件不存在，请重新绑定");
+    // Deliver any freshly enqueued rows before the scroll command.
+    publishState(v);
   }
   if (k === "notify") {
     if (!config.widgets.some((w) => w.kind === "通知弹窗" && w.id === v.id))
@@ -450,19 +466,35 @@ function flush() {
   }
 }
 setInterval(flush, 500);
-let prev = "";
-setInterval(() => {
+const lastSent = new WeakMap();
+function publishState(scroll) {
   if (!clients.size) return;
-  const data = snapshot();
-  if (prev === data) return;
-  prev = data;
-  journal.trace("sse.broadcast", {
-    clients: clients.size,
-    bytes: Buffer.byteLength(data),
-  });
-  for (const res of clients)
-    if (!res.writableNeedDrain) res.write("data: " + data + "\n\n");
-}, 180);
+  const data = snapshot(scroll);
+  for (const res of clients) {
+    if (!scroll && lastSent.get(res) === data) continue;
+    if (res.writableNeedDrain) {
+      // Coalesce commands while the client drains, then send fresh rows.
+      if (scroll) {
+        if (!res.pendingScroll)
+          res.once("drain", () => {
+            const pending = res.pendingScroll;
+            delete res.pendingScroll;
+            if (clients.has(res))
+              res.write("data: " + snapshot(pending) + "\n\n");
+          });
+        res.pendingScroll = scroll;
+      }
+      continue;
+    }
+    res.write("data: " + data + "\n\n");
+    lastSent.set(res, data);
+    journal.trace("sse.broadcast", {
+      clients: clients.size,
+      bytes: Buffer.byteLength(data),
+    });
+  }
+}
+setInterval(publishState, 180);
 const files = {
   "/": "index.html",
   "/overlay": "index.html",
@@ -694,6 +726,7 @@ async function route(req, res) {
                 delay: "延时",
                 sound: "播放音效",
                 notify: "通知弹窗",
+                scroll: "列表视图滚动",
                 simulation: "模拟输出",
               }[k] +
                 " " +

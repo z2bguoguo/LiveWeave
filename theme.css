@@ -835,3 +835,19 @@ pre {
   cursor: grabbing !important;
   user-select: none !important;
 }
+
+.curveEditor {
+  padding: 6px 16px;
+  color: #bdc9e4;
+  font-size: 12px;
+}
+.curveEditor label {
+  display: flex;
+  align-items: center;
+  margin: 5px 0;
+}
+.curveEditor button {
+  flex: 1;
+  font-size: 12px;
+  padding: 5px;
+}

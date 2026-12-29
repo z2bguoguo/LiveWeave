@@ -28,6 +28,7 @@ const fields = {
   "raw.data.guard_level": "大航海等级",
 };
 const row = {
+  id: "列表项 ID",
   platform: "平台编号",
   platformName: "直播平台",
   avatar: "用户头像",
@@ -74,6 +75,10 @@ export function inventory(config, state, images = []) {
   };
   for (const f of config.flows)
     for (const n of f.nodes) {
+      if (n.type === "loop" && n.data.counter)
+        all.local.add(n.data.counter.trim());
+      if (n.type === "curve")
+        for (const key of ["曲线值", "曲线时间", "曲线帧"]) all.local.add(key);
       const k = targets[n.type],
         name = n.data.name;
       if (k && typeof name === "string" && name && !name.includes("{{"))
