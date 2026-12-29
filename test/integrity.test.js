@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdtempSync,
+  readFileSync,
+  readdirSync,
   writeFileSync,
   rmSync,
   mkdirSync,
@@ -38,6 +40,9 @@ function setup(t) {
       "public/app.css",
       "Hotkeys.exe",
       "update.js",
+      "release-config.js",
+      "delivery.js",
+      "integrity.js",
       "plugins/logic/math/index.js",
     ])
       writeFileSync(join(dir, p), p);
@@ -103,7 +108,106 @@ test("镜像与直连都必须通过验签，拒绝凭据及非 HTTPS 地址", a
     ),
   );
   assert.equal(urls.length, 2);
+  assert.equal(
+    urls[1],
+    "https://github.com/z2bguoguo/LiveWeave/releases/latest/download/release.sig",
+  );
   assert.equal(urls[0], "https://mirror.example/prefix/" + urls[1]);
   assert.throws(() => mirrors(["http://mirror.example"]));
   assert.throws(() => mirrors(["https://user:password@mirror.example"]));
+});
+
+import {
+  archiveUrl,
+  assertPublisher,
+  signerIdentity,
+  workflowRef,
+  repositoryId,
+  releaseApi,
+} from "../release-config.js";
+import { fetchZip } from "../delivery.js";
+import { stageUpdate } from "../update.js";
+
+test("LiveWeave 仅允许指定仓库的主分支推送发布，证书身份严格匹配", () => {
+  const ref = "z2bguoguo/LiveWeave/.github/workflows/build.yml@refs/heads/main";
+  const env = {
+    GITHUB_REPOSITORY_ID: repositoryId,
+    GITHUB_EVENT_NAME: "push",
+    GITHUB_WORKFLOW_REF: ref,
+  };
+  assert.equal(workflowRef, ref);
+  assert.doesNotThrow(() => assertPublisher(env));
+  assert.throws(() => assertPublisher({ ...env, GITHUB_REPOSITORY_ID: "42" }));
+  assert.throws(() =>
+    assertPublisher({ ...env, GITHUB_EVENT_NAME: "pull_request" }),
+  );
+  const origin = "https://github.com/";
+  assert.ok(signerIdentity.test(origin + ref));
+  for (const other of [
+    ref.replace("LiveWeave", "other"),
+    ref.replace("build.yml", "buildXyml"),
+    ref.replace("heads/main", "heads/dev"),
+    ref + "-test",
+  ]) {
+    assert.throws(() =>
+      assertPublisher({ ...env, GITHUB_WORKFLOW_REF: other }),
+    );
+    assert.equal(signerIdentity.test(origin + other), false);
+  }
+  assert.equal(signerIdentity.test("https://githubXcom/" + ref), false);
+  assert.equal(
+    JSON.parse(message({ number: 22, digest: "a".repeat(64) }))[0],
+    "z2bguoguo/LiveWeave:win-x64:sigstore-v2",
+  );
+});
+test("版本 API、镜像与直连均指向 LiveWeave 的固定下载地址", async () => {
+  assert.equal(
+    releaseApi,
+    "https://api.github.com/repos/z2bguoguo/LiveWeave/releases/latest",
+  );
+  const url =
+    "https://github.com/z2bguoguo/LiveWeave/releases/download/build-22/LiveWeave-Windows-x64.zip";
+  assert.equal(archiveUrl(22), url);
+  for (const n of [0, -1, "22", 2.5]) assert.throws(() => archiveUrl(n));
+  for (const prefix of ["", "https://cache.example/"]) {
+    const buf = await fetchZip(
+      async (actual) => {
+        assert.equal(actual, prefix + url);
+        return new Response("abc");
+      },
+      prefix,
+      22,
+    );
+    assert.equal(buf.toString(), "abc");
+  }
+});
+test("同版、旧版、损坏包均不能覆盖原有启动指针", async (t) => {
+  const { root, rec, trust } = setup(t);
+  const dir = join(root, ".updates"),
+    pointer = join(dir, "next.json");
+  mkdirSync(dir);
+  writeFileSync(pointer, '{"number":7}');
+  const urls = [];
+  const args = {
+    dir,
+    trust,
+    current: 7,
+    fetcher: async (url) => {
+      urls.push(url);
+      return new Response("invalid");
+    },
+    report: () => {},
+    prefixes: [],
+  };
+  for (const number of [6, 7, 8]) {
+    await assert.rejects(
+      stageUpdate({
+        ...args,
+        found: { record: { ...rec, number }, prefix: "" },
+      }),
+    );
+  }
+  assert.equal(urls.length, 1);
+  assert.equal(readFileSync(pointer, "utf8"), '{"number":7}');
+  assert.deepEqual(readdirSync(dir), ["next.json"]);
 });

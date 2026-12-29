@@ -113,13 +113,13 @@ test("头像和礼物图片随列表行保留", async () => {
 });
 test("更新包校验和启动时版本选择", (t) => {
   const buf = Buffer.from("abc"),
-    name = "BiliDG-Windows-x64.zip";
+    name = "LiveWeave-Windows-x64.zip";
   const item = {
     name,
     size: 3,
     digest: "sha256:" + createHash("sha256").update(buf).digest("hex"),
     browser_download_url:
-      "https://github.com/z2bguoguo/bilidglab/releases/download/build-7/" +
+      "https://github.com/z2bguoguo/LiveWeave/releases/download/build-7/" +
       name,
   };
   const asset = release({ tag_name: "build-7", assets: [item] });

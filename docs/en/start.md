@@ -1,10 +1,10 @@
 # Your first run
 
-**Goal** — put a viewer named 星野 in a simulated queue without a room, a game or a device.
+**Goal** — put a viewer named 示例观众 in a simulated queue without a room, a game or a device.
 
 ## Get the portable build
 
-Download `BiliDG-Windows-x64.zip` from [Releases](https://github.com/z2bguoguo/LiveWeave/releases/latest). LiveWeave retains this archive name. “Source code” does not include the portable runtime. [Back up an existing installation](./maintenance) before moving it.
+Download `LiveWeave-Windows-x64.zip` from [Releases](https://github.com/z2bguoguo/LiveWeave/releases/latest). Build 21 and earlier need a [one-time manual upgrade](./maintenance). “Source code” does not include the portable runtime. [Back up an existing installation](./maintenance) before moving it.
 
 1. Extract the entire archive on Windows x64 into a writable folder such as `D:\LiveWeave`.
 2. Launch `start.cmd` beside the bundled Node.js executable. Keep the terminal running.
@@ -16,10 +16,10 @@ Download `BiliDG-Windows-x64.zip` from [Releases](https://github.com/z2bguoguo/L
 In 蓝图 (Blueprints), enable the starter flow, select 模拟运行 (Simulate), and use this input.
 
 ```json
-{"type":"chat","platform":"bili","user":"星野","uid":"101","text":"我要排队","raw":{}}
+{"type":"chat","platform":"bili","user":"示例观众","uid":"101","text":"我要排队","raw":{}}
 ```
 
-1. Choose 运行测试. The last entry of `preview.lists.queue` should contain 星野. The count in `preview.v.total` should increase by one.
+1. Choose 运行测试. The last entry of `preview.lists.queue` should contain 示例观众. The count in `preview.v.total` should increase by one.
 2. Click 预览展示页 to preview the overlay. Replace the message with 晚上好. The starter flow should now skip the append.
 3. Exit the preview. Each run copies current state. All enabled matching flows participate, but the real queue stays unchanged.
 

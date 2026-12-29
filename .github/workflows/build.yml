@@ -1,4 +1,4 @@
-name: 审核与发布 Windows 便携版
+name: 审核与发布 LiveWeave Windows 便携版
 on:
   push:
     branches: [main]
@@ -62,7 +62,7 @@ jobs:
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /r:System.Windows.Forms.dll /out:release\Hotkeys.exe Hotkeys.cs
           if ($LASTEXITCODE) { throw '快捷键服务编译失败' }
           Copy-Item (Get-Command node.exe).Source release/node.exe
-          Copy-Item server.js,integrity.js,delivery.js,extensions.js,PLUGINS.md,update.js,journal.js,login.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,PERIPHERALS.md,Hotkeys.cs release
+          Copy-Item server.js,integrity.js,delivery.js,release-config.js,extensions.js,PLUGINS.md,update.js,journal.js,login.js,device.js,bili.js,engine.js,start.cmd,package.json,package-lock.json,README.md,PERIPHERALS.md,Hotkeys.cs release
           Copy-Item public release -Recurse
           Copy-Item plugins release -Recurse
       - name: 下载并校验游戏血条插件最新正式版
@@ -133,12 +133,12 @@ jobs:
             if (!(Get-ChildItem $env:LOG_DIR -Filter "*.log")) { throw "未生成运行日志" }
           } finally { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue }
           Set-Location ..
-          tar.exe -a -cf BiliDG-Windows-x64.zip -C release .
+          tar.exe -a -cf LiveWeave-Windows-x64.zip -C release .
       - name: 上传便携包
         uses: actions/upload-artifact@v4
         with:
-          name: BiliDG-Windows-x64
-          path: BiliDG-Windows-x64.zip
+          name: LiveWeave-Windows-x64
+          path: LiveWeave-Windows-x64.zip
           compression-level: 0
   publish:
     name: 发布正式版
@@ -159,21 +159,21 @@ jobs:
       - name: 下载构建产物
         uses: actions/download-artifact@v4
         with:
-          name: BiliDG-Windows-x64
+          name: LiveWeave-Windows-x64
       - name: 解包 Windows 构建
         run: |
-          unzip -q BiliDG-Windows-x64.zip -d release
-          rm BiliDG-Windows-x64.zip
+          unzip -q LiveWeave-Windows-x64.zip -d release
+          rm LiveWeave-Windows-x64.zip
       - name: 签署整包总哈希并验证工作流身份
         run: node sign-release.js
       - name: 重新打包并检查最终压缩包
         run: |
-          (cd release && zip -qr ../BiliDG-Windows-x64.zip .)
+          (cd release && zip -qr ../LiveWeave-Windows-x64.zip .)
           cp release/release.sig .
           node --input-type=module <<'JS'
           import { unpack } from './delivery.js'
           import { checkDirectory, trustFor } from './integrity.js'
-          await unpack('BiliDG-Windows-x64.zip','checked')
+          await unpack('LiveWeave-Windows-x64.zip','checked')
           checkDirectory('checked',trustFor('release'),Number(process.env.GITHUB_RUN_NUMBER))
           JS
       - name: 在隔离网络和空缓存下验证发行包
@@ -189,7 +189,9 @@ jobs:
           offline update.js --verify
           offline --input-type=module <<'JS'
           import assert from 'node:assert/strict'
-          import { readFileSync, appendFileSync } from 'node:fs'
+          import { readFileSync, appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+          import { stageUpdate, selectBuild } from './update.js'
+          import { archiveUrl } from './release-config.js'
           import { trustFor, verifySignature, checkDirectory } from './integrity.js'
           import { latest, mirrors } from './delivery.js'
           const record=JSON.parse(readFileSync('release.sig','utf8')), trust=trustFor('.')
@@ -198,6 +200,24 @@ jobs:
           assert.throws(()=>verifySignature(forged,trust))
           const result=await latest(async url=>Response.json(url.startsWith('https://github.com/')?record:forged),mirrors(['https://mirror.example']),trust)
           assert.equal(result.prefix,'')
+          const mirror='https://mirror.example/'
+          const fresh=await latest(async ()=>Response.json(record),[mirror],trust,record.number)
+          assert.equal(fresh.prefix,'')
+          const root='../upgrade-test', dir=root+'/.updates'
+          mkdirSync(root)
+          writeFileSync(root+'/build.json',JSON.stringify({number:record.number-1}))
+          writeFileSync(root+'/trust-root.json',JSON.stringify(trust))
+          const calls=[]
+          const fetcher=async url=>{
+            calls.push(url)
+            if(url.startsWith(mirror))return new Response('broken archive')
+            return new Response(readFileSync('../LiveWeave-Windows-x64.zip'))
+          }
+          await stageUpdate({dir,found:{record,prefix:mirror},trust,current:record.number-1,fetcher,prefixes:[mirror],report:()=>{}})
+          const url=archiveUrl(record.number)
+          assert.deepEqual(calls,[mirror+url,url])
+          assert.equal(selectBuild(root),dir+'/build-'+record.number)
+          console.log('LiveWeave 已验证签名包下载、损坏镜像回退、暂存和重启选版')
           appendFileSync('server.js',' ')
           assert.throws(()=>checkDirectory('.',trust,record.number),/总哈希/)
           console.log('断网验签、篡改拒绝和模拟镜像回退均通过')
@@ -207,4 +227,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           plugin=$(node -p "require('./checked/build.json').bilizzzplugin.version")
-          gh release create "build-$GITHUB_RUN_NUMBER" BiliDG-Windows-x64.zip release.sig --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "直播互动 · Windows x64 · 第 $GITHUB_RUN_NUMBER 版" --notes "内置 [游戏血条插件 $plugin](https://github.com/z2bguoguo/bilizzzplugin/releases/tag/$plugin)，无需另行安装。" --generate-notes
+          gh release create "build-$GITHUB_RUN_NUMBER" LiveWeave-Windows-x64.zip release.sig --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "LiveWeave · Windows x64 · 第 $GITHUB_RUN_NUMBER 版" --notes "第 21 版及更早版本请先[手动迁移一次](https://z2bguoguo.github.io/LiveWeave/maintenance.html)，保留原 data 目录。内置 [游戏血条插件 $plugin](https://github.com/z2bguoguo/bilizzzplugin/releases/tag/$plugin)，无需另行安装。" --generate-notes

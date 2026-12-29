@@ -1,10 +1,10 @@
 # 安装与首次运行
 
-**目标**　先让「星野」出现在模拟队列里。全程不需要直播账号、游戏或外设。
+**目标**　先让「示例观众」出现在模拟队列里。全程不需要直播账号、游戏或外设。
 
 ## 选择安装包
 
-从 [GitHub Releases](https://github.com/z2bguoguo/LiveWeave/releases/latest) 下载 `BiliDG-Windows-x64.zip`。这是 LiveWeave 便携版沿用的文件名。Source code 压缩包面向开发者，不能直接双击启动。已有实例请先看[备份与迁移](./maintenance)。
+从 [GitHub Releases](https://github.com/z2bguoguo/LiveWeave/releases/latest) 下载 `LiveWeave-Windows-x64.zip`。第 21 版及更早版本请先按[迁移说明](./maintenance)手动升级一次。Source code 压缩包面向开发者，不能直接双击启动。已有实例请先看[备份与迁移](./maintenance)。
 
 1. 在 Windows x64 上将整个压缩包解压到可写目录，例如 `D:\LiveWeave`。不要只拖出启动脚本。
 2. 双击 `start.cmd`。脚本使用同目录的 Node.js 运行时。保留终端，等待本机地址出现。
@@ -16,10 +16,10 @@
 在「蓝图」确认流程已启用，点「模拟运行」。默认样例可直接使用，也可以在测试框填入以下事件。
 
 ```json
-{"type":"chat","platform":"bili","user":"星野","uid":"101","text":"我要排队","raw":{}}
+{"type":"chat","platform":"bili","user":"示例观众","uid":"101","text":"我要排队","raw":{}}
 ```
 
-1. 点「运行测试」。检查返回的 `preview.lists.queue` 最后一行，用户名应为星野，`preview.v.total` 比原值多 1。
+1. 点「运行测试」。检查返回的 `preview.lists.queue` 最后一行，用户名应为示例观众，`preview.v.total` 比原值多 1。
 2. 点击「预览展示页」，确认序号和内容可见。把弹幕改成「晚上好」再测，初始蓝图不应新增行。
 3. 退出模拟预览。两次测试分别从当前真实状态的副本开始，真实列表不会因模拟而累积。若还有其他已启用的匹配蓝图，它们也会参与测试。
 

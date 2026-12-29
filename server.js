@@ -803,7 +803,7 @@ async function route(req, res) {
     res.writeHead(400).end(JSON.stringify({ error: err.message }));
   }
 }
-console.log("直播互动 · " + updates.state.version);
+console.log("LiveWeave · " + updates.state.version);
 server.on("error", (err) => {
   const message =
     err.code === "EADDRINUSE"
@@ -831,7 +831,7 @@ server.listen(port, "0.0.0.0", () => {
         .catch(() => log(p.label + " 启动失败"));
   }
   updates.start();
-  console.log("直播互动   " + url);
+  console.log("LiveWeave   " + url);
   console.log("日志目录 " + journal.status().dir);
   journal.info("server.ready", { interfaces: ips.length });
   if (process.platform === "win32" && process.argv.includes("--open"))

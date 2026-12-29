@@ -3,8 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { verifySignature, signatureFile } from "./integrity.js";
-const releases = "https://github.com/z2bguoguo/bilidglab/releases/";
-const zip = "BiliDG-Windows-x64.zip";
+import { releases, archiveUrl, maxArchiveSize } from "./release-config.js";
 export function mirrors(value) {
   if (!Array.isArray(value) || value.length > 5)
     throw Error("最多设置 5 个镜像站");
@@ -29,7 +28,7 @@ export function mirrors(value) {
 async function download(fetcher, url, max, timeout) {
   const res = await fetcher(url, {
     signal: AbortSignal.timeout(timeout),
-    headers: { "User-Agent": "BiliDG-Studio" },
+    headers: { "User-Agent": "LiveWeave" },
   });
   if (!res.ok || (res.url && !res.url.startsWith("https:")))
     throw Error("更新站点请求失败 " + res.status);
@@ -43,8 +42,8 @@ async function download(fetcher, url, max, timeout) {
   }
   return Buffer.concat(chunks);
 }
-export async function latest(fetcher, prefixes, trust) {
-  let last;
+export async function latest(fetcher, prefixes, trust, current = 0) {
+  let last, cached;
   for (const prefix of [...prefixes, ""]) {
     try {
       const data = await download(
@@ -54,20 +53,19 @@ export async function latest(fetcher, prefixes, trust) {
         12000,
       );
       const record = verifySignature(JSON.parse(data), trust);
-      return { record, prefix };
+      // A signed but stale mirror must not suppress checks at the origin.
+      if (record.number > current || !prefix) return { record, prefix };
+      if (!cached || cached.record.number < record.number)
+        cached = { record, prefix };
     } catch (e) {
       last = e;
     }
   }
+  if (cached) return cached;
   throw last;
 }
 export async function fetchZip(fetcher, prefix, number) {
-  return download(
-    fetcher,
-    prefix + releases + "download/build-" + number + "/" + zip,
-    256 * 1024 * 1024,
-    180000,
-  );
+  return download(fetcher, prefix + archiveUrl(number), maxArchiveSize, 180000);
 }
 export async function unpack(file, dir) {
   const { default: yauzl } = await import("yauzl");

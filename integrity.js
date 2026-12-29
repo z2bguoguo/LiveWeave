@@ -11,12 +11,18 @@ import {
 import { join } from "node:path";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-export const signatureFile = "release.sig";
+import {
+  repository,
+  repositoryId,
+  signatureFile,
+  signerIdentity,
+} from "./release-config.js";
+export { signatureFile };
 const read = (dir, name) => readFileSync(join(dir, name), "utf8");
 const metadata = (dir) =>
   JSON.parse(read(dir, "build.json").replace(/^\uFEFF/, ""));
 export function aggregate(dir, installed = false) {
-  const hash = createHash("sha256").update("bilidglab:files:v1\0");
+  const hash = createHash("sha256").update("LiveWeave:files:v2\0");
   const paths = [];
   const bundled = installed ? metadata(dir).bundledPlugins : null;
   function walk(base) {
@@ -78,7 +84,7 @@ export function message({ number, digest }) {
   )
     throw Error("签名信息格式错误");
   return Buffer.from(
-    JSON.stringify(["z2bguoguo/bilidglab:win-x64:sigstore-v1", number, digest]),
+    JSON.stringify([repository + ":win-x64:sigstore-v2", number, digest]),
   );
 }
 // Verification is synchronous and uses only local material. Never initialize
@@ -103,8 +109,14 @@ export function verifySignature(record, trust) {
     timestampThreshold: 1,
   });
   verifier.verify(entity, {
-    subjectAlternativeName:
-      "^https://github[.]com/z2bguoguo/bilidglab/[.]github/workflows/build[.]yml@refs/heads/main$",
+    subjectAlternativeName: signerIdentity,
+    // Fulcio Source Repository Identifier pins the numeric GitHub repository.
+    oids: [
+      {
+        oid: { id: [1, 3, 6, 1, 4, 1, 57264, 1, 15] },
+        value: Buffer.from(repositoryId),
+      },
+    ],
     extensions: { issuer: "https://token.actions.githubusercontent.com" },
   });
   return record;

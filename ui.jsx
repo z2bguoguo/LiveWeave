@@ -1,3 +1,4 @@
+import { releases } from "./release-config.js";
 import { CurveEditor } from "./curve.jsx";
 import {
   views,
@@ -2040,7 +2041,7 @@ function Test({ c, close, preview }) {
       json({
         type: "chat",
         platform: "bili",
-        user: "星野",
+        user: "示例观众",
         text: "我要排队",
         uid: "101",
         count: 1,
@@ -2145,7 +2146,7 @@ function Version({ initial }) {
       {open && (
         <div className="versionBox">
           <div className="line">
-            <h3>直播互动 · {version.version}</h3>
+            <h3>LiveWeave · {version.version}</h3>
             <button onClick={() => toggle(false)}>关闭</button>
           </div>
           <label className="logSwitch">
@@ -2213,11 +2214,7 @@ function Version({ initial }) {
                 ? "下载更新"
                 : "检查更新"}
             </button>
-            <a
-              href="https://github.com/z2bguoguo/bilidglab/releases/latest"
-              target="_blank"
-              rel="noreferrer"
-            >
+            <a href={releases + "latest"} target="_blank" rel="noreferrer">
               发布页 ↗
             </a>
           </div>
@@ -2370,7 +2367,7 @@ function App({ info }) {
       <header>
         <div className="brand">
           <AudioLines />
-          直播互动 <Version initial={info.update} />
+          LiveWeave <Version initial={info.update} />
         </div>
         <nav>
           {tabs.map(([Icon, name], i) => (

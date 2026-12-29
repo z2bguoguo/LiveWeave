@@ -11,13 +11,9 @@ import {
 import { sign } from "sigstore";
 import { getTrustedRoot } from "@sigstore/tuf";
 import { TrustedRoot } from "@sigstore/protobuf-specs";
+import { assertPublisher, repository, repositoryId } from "./release-config.js";
+assertPublisher(process.env);
 const dir = "release";
-if (
-  process.env.GITHUB_WORKFLOW_REF !==
-    "z2bguoguo/bilidglab/.github/workflows/build.yml@refs/heads/main" ||
-  process.env.GITHUB_EVENT_NAME !== "push"
-)
-  throw Error("仅允许主分支发布任务签名");
 const info = JSON.parse(
   readFileSync(join(dir, "build.json"), "utf8").replace(/^\uFEFF/, ""),
 );
@@ -26,6 +22,8 @@ if (
   info.commit !== process.env.GITHUB_SHA
 )
   throw Error("构建来源错误");
+info.repository = repository;
+info.repositoryId = repositoryId;
 // Identify bundled plugin directories so user-installed siblings can coexist.
 info.bundledPlugins = readdirSync(join(dir, "plugins")).flatMap((type) =>
   readdirSync(join(dir, "plugins", type), { withFileTypes: true })

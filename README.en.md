@@ -5,10 +5,10 @@
 [简体中文](README.md) · **English**
 
 [![Latest release](https://img.shields.io/github/v/release/z2bguoguo/LiveWeave?label=Release&color=635bd6)](https://github.com/z2bguoguo/LiveWeave/releases/latest)
-[![Windows x64](https://img.shields.io/badge/Windows-x64-2469ad)](https://github.com/z2bguoguo/LiveWeave/releases/latest/download/BiliDG-Windows-x64.zip)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-2469ad)](https://github.com/z2bguoguo/LiveWeave/releases/latest/download/LiveWeave-Windows-x64.zip)
 [![Documentation](https://img.shields.io/badge/Docs-EN-087b71)](https://z2bguoguo.github.io/LiveWeave/en/)
 
-[Download](https://github.com/z2bguoguo/LiveWeave/releases/latest/download/BiliDG-Windows-x64.zip) · [Handbook](https://z2bguoguo.github.io/LiveWeave/en/) · [Recipes](docs/en/recipes.md) · [Issues](https://github.com/z2bguoguo/LiveWeave/issues)
+[Download](https://github.com/z2bguoguo/LiveWeave/releases/latest/download/LiveWeave-Windows-x64.zip) · [Handbook](https://z2bguoguo.github.io/LiveWeave/en/) · [Recipes](docs/en/recipes.md) · [Issues](https://github.com/z2bguoguo/LiveWeave/issues)
 
 </div>
 

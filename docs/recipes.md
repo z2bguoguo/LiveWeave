@@ -20,7 +20,7 @@
 - 用下面事件模拟。起始为零时进度应增加 2；另一次把数量改成 100 可检查通知指令。模拟不会实际播放。
 
 ```json
-{"platform":"bili","type":"gift","user":"星野","gift":"小花","count":2,"price":100,"raw":{}}
+{"platform":"bili","type":"gift","user":"示例观众","gift":"小花","count":2,"price":100,"raw":{}}
 ```
 
 ## 3 · 定时轮播两条公告
