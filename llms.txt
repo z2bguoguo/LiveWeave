@@ -1,0 +1,21 @@
+# LiveWeave
+
+> Node.js 24 livestream automation with visual blueprints, Bilibili input, SQLite persistence and an OBS browser overlay. The UI uses Chinese labels.
+
+## Entry points
+
+- [AI source map](https://raw.githubusercontent.com/z2bguoguo/LiveWeave/main/llm.md)
+- [简体中文](https://raw.githubusercontent.com/z2bguoguo/LiveWeave/main/README.md)
+- [English](https://raw.githubusercontent.com/z2bguoguo/LiveWeave/main/README.en.md)
+- [All handbook pages](https://z2bguoguo.github.io/LiveWeave/llms.txt)
+- [Full bilingual handbook](https://z2bguoguo.github.io/LiveWeave/llms-full.txt)
+
+## Reference
+
+- [Blueprint recipes](https://raw.githubusercontent.com/z2bguoguo/LiveWeave/main/docs/en/recipes.md)
+- [Events and fields](https://raw.githubusercontent.com/z2bguoguo/LiveWeave/main/docs/en/events.md)
+- [Variables and expressions](https://raw.githubusercontent.com/z2bguoguo/LiveWeave/main/docs/en/variables.md)
+- [Timing semantics](https://raw.githubusercontent.com/z2bguoguo/LiveWeave/main/docs/en/timing.md)
+- [List behavior](https://raw.githubusercontent.com/z2bguoguo/LiveWeave/main/docs/en/lists.md)
+- [Plugin contracts](https://raw.githubusercontent.com/z2bguoguo/LiveWeave/main/PLUGINS.md)
+- [Contribution and tests](https://raw.githubusercontent.com/z2bguoguo/LiveWeave/main/CONTRIBUTING.md)

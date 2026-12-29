@@ -3,6 +3,14 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # 文档与工作流配置由各自的检查处理，避免为它们单独创建便携版。
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - 'llms.txt'
+      - '.github/copilot-instructions.md'
+      - '.github/workflows/docs.yml'
+      - '.github/workflows/build.yml'
   pull_request:
   workflow_dispatch:
 permissions:

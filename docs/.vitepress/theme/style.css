@@ -1,0 +1,10 @@
+:root{--vp-c-brand-1:#5044bf;--vp-c-brand-2:#6354d8;--vp-c-brand-3:#5c4eca;--vp-home-hero-name-color:transparent;--vp-home-hero-name-background:linear-gradient(116deg,#5242d3 18%,#087975 92%);--vp-font-family-base:Inter,system-ui,"Microsoft YaHei",sans-serif}
+.dark{--vp-c-bg:#101320;--vp-c-bg-alt:#0c101c;--vp-c-bg-soft:#191e31;--vp-c-brand-1:#b2a7ff;--vp-c-brand-2:#9685fa;--vp-c-brand-3:#6253ce;--vp-home-hero-name-background:linear-gradient(112deg,#b3a0ff 8%,#65ebce 92%)}
+.VPHome .VPHero{background:radial-gradient(ellipse at 75% 30%,rgba(105,104,235,.10),transparent 62%)}
+.VPHero .image-src{width:100%;max-width:510px!important;max-height:390px!important}
+.VPHome .VPHero .text{font-size:clamp(28px,3vw,43px);line-height:1.28;letter-spacing:-.045em;margin-top:.3em}
+.VPHome .VPHero .tagline{font-size:18px;line-height:1.7;max-width:31em}
+.VPFeatures .VPFeature{border-radius:18px;border:1px solid var(--vp-c-divider)}
+.vp-doc h2{letter-spacing:-.025em}.vp-doc td:first-child{font-weight:560}.vp-doc p,.vp-doc li{line-height:1.9}
+.vp-doc a{text-underline-offset:4px}.VPSidebar .group{padding-top:14px}
+@media(max-width:959px){.VPHero .image-src{max-width:340px!important}.VPHome .VPHero .tagline{margin-inline:auto}}

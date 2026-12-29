@@ -1,0 +1,7 @@
+{
+  "name":"liveweave-docs",
+  "private":true,
+  "type":"module",
+  "scripts":{"dev":"node .vitepress/export.mjs && vitepress dev .","build":"node .vitepress/export.mjs && vitepress build . && node .vitepress/check.mjs","preview":"vitepress preview ."},
+  "devDependencies":{"vitepress":"1.6.4"}
+}

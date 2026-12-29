@@ -1,0 +1,1 @@
+LiveWeave uses Node.js 24, React, SQLite and six plugin categories. Read [the repository guide](../AGENTS.md), [source map](../llm.md) and [contribution guide](../CONTRIBUTING.md) before changes. Preserve saved workflow compatibility and keep simulation isolated. Use synthetic events, never actual device or login data. Check both documentation locales when changing the UI.

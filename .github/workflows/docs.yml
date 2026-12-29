@@ -1,0 +1,95 @@
+name: 构建与发布 LiveWeave 文档
+on:
+  push:
+    branches: [main]
+    paths: ['docs/**', '.github/workflows/docs.yml', 'README*.md', 'CONTRIBUTING.md', 'llm.md', 'llms.txt']
+  pull_request:
+    paths: ['docs/**', '.github/workflows/docs.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    name: 构建双语手册并检查链接
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - run: npm --prefix docs ci
+      - run: npm --prefix docs run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/.vitepress/dist
+  publish:
+    name: 发布到 GitHub Pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: https://z2bguoguo.github.io/LiveWeave/
+    steps:
+      - name: 检查 Pages 来源
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/pages"
+          if ! gh api "$endpoint" > "$RUNNER_TEMP/pages.json"; then
+            grep -q 'Not Found' "$RUNNER_TEMP/pages.json" || exit 1
+            if ! gh api --method POST "$endpoint" -f build_type=workflow > "$RUNNER_TEMP/pages.json"; then
+              echo "::warning::请在仓库 Settings → Pages 选择 GitHub Actions，然后重新运行文档工作流。静态站点将保留在 gh-pages 分支。"
+              echo "mode=unconfigured" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          mode=$(jq -r '.build_type' "$RUNNER_TEMP/pages.json")
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          jq '{build_type,html_url,source}' "$RUNNER_TEMP/pages.json"
+      - uses: actions/deploy-pages@v4
+        if: steps.source.outputs.mode == 'workflow'
+      - uses: actions/checkout@v4
+        if: steps.source.outputs.mode != 'workflow'
+        with:
+          ref: gh-pages
+          path: site
+      - uses: actions/download-artifact@v4
+        if: steps.source.outputs.mode != 'workflow'
+        with:
+          name: github-pages
+          path: artifact
+      - name: 同步静态站点分支
+        if: steps.source.outputs.mode != 'workflow'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ steps.source.outputs.mode }}
+        run: |
+          mkdir rendered
+          tar -xf artifact/artifact.tar -C rendered
+          test -s rendered/index.html && test -s rendered/en/index.html
+          touch rendered/.nojekyll
+          rsync -a --delete --exclude=.git --exclude=CNAME rendered/ site/
+          cd site
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "更新 LiveWeave 站点 $GITHUB_SHA"
+            git push origin HEAD:gh-pages
+          fi
+          if [ "$MODE" = legacy ]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
+          fi
