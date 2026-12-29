@@ -2,11 +2,11 @@ Source: https://z2bguoguo.github.io/LiveWeave/start.html
 
 # 安装与首次运行
 
-**目标**　先让「星野」出现在模拟队列里。全程不需要直播账号、游戏或外设。
+**目标**　先让「示例观众」出现在模拟队列里。全程不需要直播账号、游戏或外设。
 
 ## 选择安装包
 
-从 [GitHub Releases](https://github.com/z2bguoguo/LiveWeave/releases/latest) 下载 `BiliDG-Windows-x64.zip`。这是 LiveWeave 便携版沿用的文件名。Source code 压缩包面向开发者，不能直接双击启动。已有实例请先看[备份与迁移](https://z2bguoguo.github.io/LiveWeave/maintenance.html)。
+从 [GitHub Releases](https://github.com/z2bguoguo/LiveWeave/releases/latest) 下载 `LiveWeave-Windows-x64.zip`。第 21 版及更早版本请先按[迁移说明](https://z2bguoguo.github.io/LiveWeave/maintenance.html)手动升级一次。Source code 压缩包面向开发者，不能直接双击启动。已有实例请先看[备份与迁移](https://z2bguoguo.github.io/LiveWeave/maintenance.html)。
 
 1. 在 Windows x64 上将整个压缩包解压到可写目录，例如 `D:\LiveWeave`。不要只拖出启动脚本。
 2. 双击 `start.cmd`。脚本使用同目录的 Node.js 运行时。保留终端，等待本机地址出现。
@@ -18,10 +18,10 @@ Source: https://z2bguoguo.github.io/LiveWeave/start.html
 在「蓝图」确认流程已启用，点「模拟运行」。默认样例可直接使用，也可以在测试框填入以下事件。
 
 ```json
-{"type":"chat","platform":"bili","user":"星野","uid":"101","text":"我要排队","raw":{}}
+{"type":"chat","platform":"bili","user":"示例观众","uid":"101","text":"我要排队","raw":{}}
 ```
 
-1. 点「运行测试」。检查返回的 `preview.lists.queue` 最后一行，用户名应为星野，`preview.v.total` 比原值多 1。
+1. 点「运行测试」。检查返回的 `preview.lists.queue` 最后一行，用户名应为示例观众，`preview.v.total` 比原值多 1。
 2. 点击「预览展示页」，确认序号和内容可见。把弹幕改成「晚上好」再测，初始蓝图不应新增行。
 3. 退出模拟预览。两次测试分别从当前真实状态的副本开始，真实列表不会因模拟而累积。若还有其他已启用的匹配蓝图，它们也会参与测试。
 
@@ -109,7 +109,7 @@ Source: https://z2bguoguo.github.io/LiveWeave/recipes.html
 - 用下面事件模拟。起始为零时进度应增加 2；另一次把数量改成 100 可检查通知指令。模拟不会实际播放。
 
 ```json
-{"platform":"bili","type":"gift","user":"星野","gift":"小花","count":2,"price":100,"raw":{}}
+{"platform":"bili","type":"gift","user":"示例观众","gift":"小花","count":2,"price":100,"raw":{}}
 ```
 
 ## 3 · 定时轮播两条公告
@@ -584,7 +584,18 @@ Ctrl+S 保存蓝图和画布。运行中的变量、队列、显隐和内容覆�
 
 通过 `start.cmd` 启动 Windows 便携版，点击版本号。可切换自动更新，或点击「检查更新」后按提示下载。看到「待重启」后，正常关闭再启动。源码开发模式只用于运行和检查，不能自动安装便携版。
 
-镜像设置每行一个 HTTPS 前缀，最多五个。使用能在前缀后拼接完整 GitHub URL 的服务，按顺序尝试并最终直连。留空表示仅直连。不要把令牌、账号、查询参数放入镜像地址。旧版的仓库路径可能仍采用更名前的名称，检查失败时可直接从 [Releases](https://github.com/z2bguoguo/LiveWeave/releases/latest) 下载完整包。
+镜像设置每行一个 HTTPS 前缀，最多五个。使用能在前缀后拼接完整 GitHub URL 的服务，按顺序尝试并最终直连。留空表示仅直连。不要把令牌、账号、查询参数放入镜像地址。
+
+## 从第 21 版及更早版本迁移
+
+旧版启动器固定校验更名前的 GitHub Actions 证书身份。即使下载地址可以跳转，旧版也无法直接验签新版。请手动迁移一次。
+
+1. 保存后按 Ctrl+C 正常退出，备份整个数据目录和自装插件。
+2. 下载 [LiveWeave-Windows-x64.zip](https://github.com/z2bguoguo/LiveWeave/releases/latest/download/LiveWeave-Windows-x64.zip)，解压到空目录，按下方方法验签。
+3. 复制旧版的 `data` 目录和自行安装的独立插件文件夹。保留新版启动器、运行时和内置插件，不要复制旧版 `.updates` 目录。镜像前缀请重新填写。
+4. 用新目录的 `start.cmd` 启动，确认蓝图、队列和素材正常。点击版本号检查更新。确认无误前保留原备份。
+
+新版绑定 LiveWeave 主分支发布工作流、GitHub 仓库数字 ID 和 GitHub Actions 签发方，客户端仍可离线验证整包总哈希。
 
 ## 离线核对便携版
 
@@ -683,11 +694,11 @@ Source: https://z2bguoguo.github.io/LiveWeave/en/start.html
 
 # Your first run
 
-**Goal** — put a viewer named 星野 in a simulated queue without a room, a game or a device.
+**Goal** — put a viewer named 示例观众 in a simulated queue without a room, a game or a device.
 
 ## Get the portable build
 
-Download `BiliDG-Windows-x64.zip` from [Releases](https://github.com/z2bguoguo/LiveWeave/releases/latest). LiveWeave retains this archive name. “Source code” does not include the portable runtime. [Back up an existing installation](https://z2bguoguo.github.io/LiveWeave/en/maintenance.html) before moving it.
+Download `LiveWeave-Windows-x64.zip` from [Releases](https://github.com/z2bguoguo/LiveWeave/releases/latest). Build 21 and earlier need a [one-time manual upgrade](https://z2bguoguo.github.io/LiveWeave/en/maintenance.html). “Source code” does not include the portable runtime. [Back up an existing installation](https://z2bguoguo.github.io/LiveWeave/en/maintenance.html) before moving it.
 
 1. Extract the entire archive on Windows x64 into a writable folder such as `D:\LiveWeave`.
 2. Launch `start.cmd` beside the bundled Node.js executable. Keep the terminal running.
@@ -699,10 +710,10 @@ Download `BiliDG-Windows-x64.zip` from [Releases](https://github.com/z2bguoguo/L
 In 蓝图 (Blueprints), enable the starter flow, select 模拟运行 (Simulate), and use this input.
 
 ```json
-{"type":"chat","platform":"bili","user":"星野","uid":"101","text":"我要排队","raw":{}}
+{"type":"chat","platform":"bili","user":"示例观众","uid":"101","text":"我要排队","raw":{}}
 ```
 
-1. Choose 运行测试. The last entry of `preview.lists.queue` should contain 星野. The count in `preview.v.total` should increase by one.
+1. Choose 运行测试. The last entry of `preview.lists.queue` should contain 示例观众. The count in `preview.v.total` should increase by one.
 2. Click 预览展示页 to preview the overlay. Replace the message with 晚上好. The starter flow should now skip the append.
 3. Exit the preview. Each run copies current state. All enabled matching flows participate, but the real queue stays unchanged.
 
@@ -788,7 +799,7 @@ Bind a progress bar to global variable `flowers` with maximum 100. Add a notific
 - Simulate this message starting from zero. Expect two units of progress. Change the count to 100 to inspect the notification command.
 
 ```json
-{"platform":"bili","type":"gift","user":"星野","gift":"小花","count":2,"price":100,"raw":{}}
+{"platform":"bili","type":"gift","user":"示例观众","gift":"小花","count":2,"price":100,"raw":{}}
 ```
 
 ## 3 · Rotate two notices
@@ -1206,7 +1217,18 @@ Save, disconnect and stop with Ctrl+C. Close every process using the data direct
 
 Click the version label in a Windows portable session launched via `start.cmd`. Enable automatic checks or choose 检查更新 and download. Restart after 待重启. Development runs cannot install portable updates.
 
-Configure up to five trusted HTTPS mirror prefixes, one per line. Each must accept a full GitHub URL after its prefix. Direct access is the fallback. Leave the list empty for direct downloads. Do not include credentials or query strings. Earlier versions can still refer to the prior repository name. Use [Releases](https://github.com/z2bguoguo/LiveWeave/releases/latest) if checking fails.
+Configure up to five trusted HTTPS mirror prefixes, one per line. Each must accept a full GitHub URL after its prefix. Direct access is the fallback. Leave the list empty for direct downloads. Do not include credentials or query strings.
+
+## One-time migration from Build 21 or earlier
+
+The old launcher pins the pre-rename GitHub Actions certificate identity. A redirect cannot change that trust decision. Upgrade manually once.
+
+1. Save, exit with Ctrl+C and back up the entire data folder and custom plugins.
+2. Download [LiveWeave-Windows-x64.zip](https://github.com/z2bguoguo/LiveWeave/releases/latest/download/LiveWeave-Windows-x64.zip) and extract to an empty folder. Verify the new package as described below.
+3. Copy the old data folder and only independently installed plugin folders. Keep the new launcher, runtime and bundled plugins. Do not copy the old .updates folder. Re-enter any mirror prefixes.
+4. Launch the new start.cmd. Confirm flows, queues and media, then check for updates from the version panel. Retain the backup until everything works.
+
+New packages require the LiveWeave main branch workflow, its GitHub repository ID and the GitHub Actions issuer. The client verifies one signed aggregate offline.
 
 ## Offline verification
 

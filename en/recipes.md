@@ -20,7 +20,7 @@ Bind a progress bar to global variable `flowers` with maximum 100. Add a notific
 - Simulate this message starting from zero. Expect two units of progress. Change the count to 100 to inspect the notification command.
 
 ```json
-{"platform":"bili","type":"gift","user":"星野","gift":"小花","count":2,"price":100,"raw":{}}
+{"platform":"bili","type":"gift","user":"示例观众","gift":"小花","count":2,"price":100,"raw":{}}
 ```
 
 ## 3 · Rotate two notices
