@@ -40,6 +40,12 @@ export function createPanel({ api, Input, field, json }) {
             <div>
               软件目标 A/B {d.levels?.join("/")} · 最近上报 A/B {a}/{b}
               <small>（上报值不代表实测输出）</small>
+              {d.holding?.some(Boolean) && (
+                <div style={{ color: "#ffb591" }}>
+                  持续保持中　
+                  {["A", "B"].filter((_, i) => d.holding[i]).join("、")} 通道
+                </div>
+              )}
             </div>
           )}
           <button className="red" onClick={() => api("devices/dg/stop")}>

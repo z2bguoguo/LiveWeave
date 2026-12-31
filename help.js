@@ -65,7 +65,7 @@ const fnHelp = {
 };
 const actions = {
   波形: "向所选通道发送波形序列，不修改强度目标。",
-  强度与波形: "设置限时强度目标并发送所选波形。共用通道和持续时间，受授权上限约束，结束后清除并归零。",
+  强度与波形: "设置强度目标并发送所选波形。共用通道和持续时间，-1 保持到同通道被接管，受授权上限约束。",
   增加: "只增加当前软件目标，不发送波形。到时归零，之后从零重新计算。同通道强度指令至少间隔 500 毫秒。",
   减少: "从当前软件目标扣除指定数值，最低为零。",
   设置: "将通道目标设为指定值，持续时间结束后归零。",
@@ -189,6 +189,8 @@ export function fieldHelp(type, d, k, output = false) {
           ? modules.devices[d.family]
           : modules.outputs[type] || modules.logic[type]
         )?.fields?.[k];
+  if (type === "device" && d.family === "dg" && k === "ms")
+    return "100–10000 毫秒，或 -1 保持至同通道下一条有效指令。归零、急停、保存或断线会结束保持。";
   const port = (modules.logic[type] || modules.outputs[type])?.portNames?.[k];
   if (output && port) return port + " · " + hints[type];
   if (field && !output) return field.hint || field.label;

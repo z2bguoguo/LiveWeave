@@ -201,3 +201,46 @@ test("旧手动按钮迁移后重命名、蓝图换序保持独立绑定", () =>
   c.flows.reverse();
   assert.equal(manualButtons(c).find((x) => x.id === a.id).name, "下一位");
 });
+
+test("旧 DG-LAB 节点与副本不执行，保留下游急停，新节点可传入 -1", async () => {
+  const c = structuredClone(initial),
+    f = c.flows[0];
+  const data = {
+    family: "dg",
+    action: "强度与波形",
+    wave: "BUBBLE",
+    ms: "-1",
+    channel: "A",
+    value: "1",
+  };
+  f.nodes = ["dg", "device", "device"].map((type, i) => ({
+    id: String(i),
+    type,
+    position: { x: i * 200, y: 0 },
+    data: i === 2 ? { family: "dg", action: "急停" } : { ...data },
+  }));
+  f.edges = [0, 1].map((i) => ({
+    id: "e" + i,
+    source: String(i),
+    sourceHandle: "next",
+    target: String(i + 1),
+    targetHandle: "in",
+  }));
+  migrate(c);
+  validate(c);
+  const out = [];
+  const run = engine(empty(), (k, v) => out.push([k, v]));
+  await run(f, f.nodes[0], {}, {});
+  assert.deepEqual(
+    out.map(([k, v]) => [k, v.action]),
+    [
+      ["log", undefined],
+      ["log", undefined],
+      ["device", "急停"],
+    ],
+  );
+  out.length = 0;
+  const fresh = { ...f.nodes[0], data: { ...spec.device[2], ...data } };
+  await run({ nodes: [fresh], edges: [] }, fresh, {}, {});
+  assert.deepEqual(out, [["device", { ...data, ms: -1, value: 1 }]]);
+});

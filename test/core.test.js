@@ -86,7 +86,42 @@ for (const v of [3, 4])
       ws.terminate();
       server.close();
     });
-    ws.on("message", (msg) => messages.push(JSON.parse(msg)));
+    const base = [0, 0];
+    let pause = false;
+    ws.on("message", (msg) => {
+      const m = JSON.parse(msg);
+      messages.push(m);
+      if (v !== 4 || pause || m.data?.t !== "req") return;
+      const { reqId, m: method, data } = m.data;
+      let result;
+      if (method === "devices.get")
+        result = {
+          devices: [
+            {
+              slotId: "demo",
+              props: { intensityA: base[0], intensityB: base[1] },
+            },
+          ],
+        };
+      else if (method === "device.op.clear") result = {};
+      else if (method === "device.op" && [3, 7].includes(data.t)) {
+        if (data.t === 7) base[data.c] = 0;
+        else base[data.c] += data.v;
+        result = {
+          type: data.t,
+          slotId: "demo",
+          channel: data.c,
+          reason: "completed",
+        };
+      }
+      if (result)
+        ws.send(
+          JSON.stringify({
+            type: "message",
+            data: { t: "resp", reqId, result },
+          }),
+        );
+    });
     await once(ws, "open");
     async function until(fn) {
       for (let i = 0; i < 100 && !fn(); i++) await wait(10);
@@ -144,10 +179,12 @@ for (const v of [3, 4])
     t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 86400000 });
     save();
     assert.equal(dg.status().armed, true);
+    await wait(520);
     const both = { ...op, action: "强度与波形", wave: "BUBBLE" };
     assert.throws(() => dg.command({ ...both, wave: "unknown" }), /未知波形/);
     assert.deepEqual(dg.status().levels, [0, 0]);
-    dg.command(both);
+    const mark = messages.length;
+    await dg.command(both);
     assert.throws(() => dg.command(both), /500 毫秒/);
     assert.deepEqual(dg.status().levels, [5, 0]);
     await until(() =>
@@ -158,7 +195,67 @@ for (const v of [3, 4])
       ),
     );
     await until(() => dg.status().levels[0] === 0);
+    if (v === 4) {
+      const commands = messages
+        .slice(mark)
+        .map((m) => m.data?.data?.t)
+        .filter(Number.isInteger);
+      assert.deepEqual(commands.slice(0, 2), [3, 0]);
+    }
+    t.mock.timers.reset();
+    await wait(360);
+    const hold = { ...both, ms: -1 };
+    assert.throws(() => dg.command({ ...both, ms: -2 }), /持续时间/);
+    await Promise.all([
+      dg.command(hold),
+      dg.command({ ...hold, channel: "B" }),
+    ]);
+    assert.deepEqual(dg.status().holding, [true, true]);
+    assert.deepEqual(dg.status().levels, [5, 5]);
+    await wait(1150);
+    const renewals = messages.filter((m) =>
+      v === 4
+        ? m.data?.data?.c === 0 && m.data.data.t === 0 && m.data.data.d === 2000
+        : m.message?.startsWith("pulse-A:"),
+    );
+    assert.ok(renewals.length >= 2);
+    dg.command({ ...both, action: "减少", value: 2 });
+    assert.deepEqual(dg.status().levels, [3, 5]);
+    assert.deepEqual(dg.status().holding, [false, true]);
+    await until(() => dg.status().levels[0] === 0);
+    assert.deepEqual(dg.status().levels, [0, 5]);
+    dg.command({ action: "清除", channel: "B" });
+    assert.deepEqual(dg.status().holding, [false, false]);
+    assert.deepEqual(dg.status().levels, [0, 0]);
+    await dg.command({ ...hold, channel: "B" });
+    save();
+    assert.deepEqual(dg.status().holding, [false, false]);
+    assert.equal(dg.status().armed, true);
+    if (v === 4) {
+      await wait(510);
+      base[0] = cap;
+      const checkpoint = messages.length;
+      await dg.command(hold);
+      await until(() =>
+        messages.slice(checkpoint).some((m) => m.data?.data?.t === 0),
+      );
+      assert.deepEqual(
+        messages
+          .slice(checkpoint)
+          .filter((m) => m.data?.m === "device.op")
+          .map((m) => m.data.data.t),
+        [0],
+      );
+      await wait(510);
+      pause = true;
+      const job = dg.command(hold);
+      save();
+      await assert.rejects(job, /已取消/);
+      assert.equal(dg.status().holding[0], false);
+    }
+    dg.command({ ...hold, action: "波形" });
     dg.rotate();
+    assert.deepEqual(dg.status().holding, [false, false]);
     save();
     assert.equal(dg.status().armed, false);
   });
@@ -217,7 +314,18 @@ test("local BLE bridge requires localhost origin, relays both channels and clear
   for (let i = 0; i < 30 && !frames.some((m) => m.levels[1] === 3); i++)
     await wait(15);
   assert.ok(frames.some((m) => m.levels[1] === 3 && m.frames[1].length === 8));
+  dg.command({
+    channel: "A",
+    action: "强度与波形",
+    value: 2,
+    ms: -1,
+    wave: "BUBBLE",
+  });
+  await wait(450);
+  assert.equal(dg.status().holding[0], true);
+  assert.equal(frames.at(-1).levels[0], 2);
   dg.stop();
+  assert.deepEqual(dg.status().holding, [false, false]);
   for (let i = 0; i < 30 && frames.at(-1)?.levels[1]; i++) await wait(15);
   assert.deepEqual(frames.at(-1).levels, [0, 0]);
   assert.equal(dg.status().armed, false);

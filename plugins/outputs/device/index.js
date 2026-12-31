@@ -4,6 +4,7 @@ export default {
   label: "设备",
   defaults: {
     family: "dg",
+    dgVersion: 2,
     action: "波形",
     channel: "A",
     value: "0",

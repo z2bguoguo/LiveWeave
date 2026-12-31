@@ -83,6 +83,7 @@ import {
   portNames,
   emergencySources,
   inputFields,
+  obsoleteDevice,
   outputFields,
   migrate,
   peripherals,
@@ -300,6 +301,7 @@ function Block({ id, type, data: d }) {
     [title, cat, fields, basePorts] = spec[type];
   const refreshHandles = useUpdateNodeInternals();
   const outputs = outputFields(type, d);
+  const obsolete = obsoleteDevice(type, d);
   const group = groupFor(d.event);
   const platform = platformFor(d.event, d.platform),
     groups = groupsFor(platform);
@@ -383,7 +385,11 @@ function Block({ id, type, data: d }) {
       >
         {type !== "event" && !isPure(type) && port("in", false)}
         <i />
-        {type === "event" ? events[d.event] : title}
+        {obsolete
+          ? "DG-LAB · 已失效"
+          : type === "event"
+            ? events[d.event]
+            : title}
         <small
           title={
             [
@@ -429,6 +435,19 @@ function Block({ id, type, data: d }) {
           </section>
         </>
       )}
+      {obsolete && (
+        <section style={{ color: "#ffb591" }}>
+          旧节点已停用，请新建设备节点并重新接线。
+        </section>
+      )}
+      {type === "device" &&
+        d.family === "dg" &&
+        !obsolete &&
+        keys.includes("ms") && (
+          <section title={fieldHelp(type, d, "ms")}>
+            持续时间填 -1 可保持到同通道被接管
+          </section>
+        )}
       {pageOnly && (
         <section title="此快捷键的执行路径包含急停，不注册到 Windows 全局。">
           急停仅在管理页响应
@@ -437,6 +456,13 @@ function Block({ id, type, data: d }) {
       {keys.map((k) => {
         const field = fieldsFor[k],
           caption = field?.label || titles[k] || k;
+        if (obsolete)
+          return (
+            <section key={k}>
+              {hasSocket(type, d, k) && port(k, false)}
+              {caption}　{String(d[k] ?? "")}
+            </section>
+          );
         if (field?.type === "curve")
           return (
             <CurveEditor

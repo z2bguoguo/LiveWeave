@@ -90,8 +90,10 @@ export function device(
   const peers = new Map(),
     levels = [0, 0],
     timers = [null, null],
+    holds = [null, null],
     pulseTimers = [null, null],
-    last = [0, 0];
+    pending = [null, null],
+    last = [-Infinity, -Infinity];
   function send(p, m) {
     if (p?.ws.readyState !== 1) return;
     const payload = JSON.stringify(m);
@@ -106,13 +108,116 @@ export function device(
     });
   }
   function rpc(p, m, data) {
+    const reqId = randomUUID();
     send(p, {
       type: "message",
-      data: { t: "req", reqId: randomUUID(), m, data },
+      data: { t: "req", reqId, m, data },
     });
+    return reqId;
   }
   function v3(p, message, type = "msg") {
     send(p, { type, clientId: p.token, targetId: p.id, message });
+  }
+  function cancelChannel(c) {
+    const queued = pending[c];
+    pending[c] = null;
+    if (queued) queued.reject(Error("DG-LAB 操作已取消"));
+    if (holds[c]) clearInterval(holds[c].timer);
+    holds[c] = null;
+    clearInterval(pulseTimers[c]);
+    clearTimeout(timers[c]);
+  }
+  // Read the base level after clearing temporary tasks. Adjust once, never
+  // repeat a relative adjustment during waveform renewal.
+  async function prepareCombined(c, target, start) {
+    const owner = selected,
+      { p, s } = owner;
+    const item = {};
+    pending[c] = item;
+    const request = (method, data) =>
+      new Promise((resolve, reject) => {
+        const timeout = setTimeout(
+          () => item.reject(Error("DG-LAB 未收到手机确认，已取消输出")),
+          2000,
+        );
+        item.reject = (error) => {
+          clearTimeout(timeout);
+          reject(error);
+        };
+        item.resolve = (result) => {
+          clearTimeout(timeout);
+          resolve(result);
+        };
+        item.reqId = rpc(p, method, data);
+      });
+    const valid = () =>
+      pending[c] === item && selected === owner && p.ws.readyState === 1;
+    try {
+      await request("device.op.clear", { s, c });
+      if (!valid()) return;
+      const snapshot = await request("devices.get");
+      if (!valid()) return;
+      const slot = snapshot?.devices?.find((x) => x.slotId === s);
+      const level = slot?.props?.[c ? "intensityB" : "intensityA"];
+      const state = slot?.slotState?.[c ? "channelB" : "channelA"];
+      if (
+        !Number.isInteger(level) ||
+        level < 0 ||
+        level > cap ||
+        slot.slotState?.hasDevice === false ||
+        state?.isMuted ||
+        state?.comfortLimit?.overheat ||
+        (slot.props.connectState && slot.props.connectState !== "connected") ||
+        target > state?.intensityMax
+      )
+        throw Error("DG-LAB 无法确认通道状态、静音或超过限制，已取消输出");
+      const delta = target - level;
+      if (delta) {
+        const ack = await request("device.op", {
+          s,
+          c,
+          t: 3,
+          v: delta,
+          im: true,
+        });
+        if (!valid()) return;
+        if (
+          ack?.type !== 3 ||
+          ack?.reason !== "completed" ||
+          ack?.slotId !== s ||
+          ack?.channel !== c
+        )
+          throw Error("DG-LAB 强度调整未完成，已取消波形");
+      }
+      if (delta) {
+        const latest = await request("devices.get");
+        if (!valid()) return;
+        const updated = latest?.devices?.find((x) => x.slotId === s);
+        const actual = updated?.props?.[c ? "intensityB" : "intensityA"];
+        if (
+          !Number.isInteger(actual) ||
+          actual <= 0 ||
+          actual > target ||
+          updated.slotState?.hasDevice === false ||
+          updated.slotState?.[c ? "channelB" : "channelA"]?.isMuted
+        )
+          throw Error("DG-LAB 调整后未确认有效通道强度，已取消波形并归零");
+      }
+      report(p, "info", "channel.confirmed", {
+        channel: c ? "B" : "A",
+        level,
+        delta,
+        target,
+      });
+      start();
+      pending[c] = null;
+    } catch (e) {
+      if (pending[c] === item) {
+        pending[c] = null;
+        clear(c);
+      }
+      throw e;
+    }
   }
   function clear(c, zero = true) {
     if (selected)
@@ -120,8 +225,9 @@ export function device(
         channel: c ? "B" : "A",
         zero,
       });
-    if (zero) clearTimeout(timers[c]);
-    clearInterval(pulseTimers[c]);
+    if (holds[c] || pending[c]) zero = true;
+    if (zero) cancelChannel(c);
+    else clearInterval(pulseTimers[c]);
     if (!selected) return;
     const { p, s } = selected;
     if (p.ble) {
@@ -163,6 +269,7 @@ export function device(
       bleSession: !!selected?.p.ble,
       cap,
       levels: [...levels],
+      holding: holds.map(Boolean),
       target: selected?.id,
       lastClose,
       links: Array.from(peers.values(), (p) => ({
@@ -208,7 +315,6 @@ export function device(
       ms,
       wave,
       armed: !!selected,
-      wave,
     });
     if (!selected)
       throw Error(
@@ -224,13 +330,12 @@ export function device(
     if (
       !Number.isFinite(value) ||
       !Number.isFinite(ms) ||
-      ms < 100 ||
-      ms > 10000
+      (ms !== -1 && (ms < 100 || ms > 10000))
     )
-      throw Error("数值无效，持续时间限 100–10000 ms");
+      throw Error("数值无效，持续时间须为 -1 或 100–10000 毫秒");
     const pulse = action === "波形";
     const combined = action === "强度与波形";
-    const remaining = 500 - (Date.now() - last[c]);
+    const remaining = Math.ceil(500 - (performance.now() - last[c]));
     if (!pulse && remaining > 0)
       throw Error(
         "DG-LAB " +
@@ -264,8 +369,11 @@ export function device(
         next();
       }
     }
-    if (pulse) return sendWave();
-    if (!combined && !["设置", "增加", "减少", "临时"].includes(action))
+    if (
+      !pulse &&
+      !combined &&
+      !["设置", "增加", "减少", "临时"].includes(action)
+    )
       throw Error("未知操作");
     const n = Math.max(0, Math.floor(value)),
       target = Math.min(
@@ -279,19 +387,88 @@ export function device(
               : n,
         ),
       );
-    last[c] = Date.now();
-    clearTimeout(timers[c]);
-    if (p.ble) {
+    // Compute relative changes before retiring the previous owner. No
+    // renewal may survive a later command on the same channel.
+    if (!pulse) last[c] = performance.now();
+    const baseWave = combined && !p.ble && p.v === 4;
+    if (baseWave) {
+      cancelChannel(c);
+      if (!target) return clear(c);
+      levels[c] = 0;
+      return prepareCombined(c, target, begin);
+    }
+    if (holds[c] || pending[c] || d === -1) clear(c);
+    begin();
+    function begin() {
+      if (d === -1) {
+        if (!pulse && !target) return;
+        const owner = selected;
+        const task = { at: performance.now(), offset: 0 };
+        holds[c] = task;
+        const waveform = pulse || combined;
+        const intensity = pulse ? 0 : target;
+        levels[c] = intensity;
+        report(p, "info", "channel.hold", {
+          channel,
+          target: intensity,
+          waveform,
+        });
+        // Never send an infinite remote task. Use overlapping short leases
+        // and rotate the frame offset so long waveforms do not restart.
+        const renew = () => {
+          if (holds[c] !== task || selected !== owner) return;
+          const now = performance.now();
+          if (
+            p.ws.readyState !== 1 ||
+            now - task.at >= 2000 ||
+            !p.slots.has(s) ||
+            p.slots.get(s).slotState?.hasDevice === false ||
+            Date.now() - p.lastRx >= timeoutMs
+          )
+            return stop();
+          task.at = now;
+          if (p.ble) return;
+          if (p.v === 4 && intensity && !baseWave)
+            rpc(p, "device.op", {
+              s,
+              c,
+              t: 4,
+              v: intensity,
+              d: 2000,
+              im: true,
+            });
+          if (!waveform) return;
+          const v = Array.from(
+            { length: p.v === 4 ? 20 : 10 },
+            (_, i) => frames[(task.offset + i) % frames.length],
+          );
+          task.offset = (task.offset + 10) % frames.length;
+          if (p.v === 4)
+            rpc(p, "device.op", { s, c, t: 0, v, d: 2000, im: true });
+          else v3(p, "pulse-" + channel + ":" + JSON.stringify(v));
+        };
+        if (p.ble && waveform)
+          p.pulses[c] = { v: frames, start: Date.now(), loop: true };
+        if (!p.ble && p.v === 3 && intensity)
+          v3(p, "strength-" + (c + 1) + "+2+" + intensity);
+        task.timer = setInterval(renew, 1000).unref();
+        renew();
+        return;
+      }
+      if (pulse) return sendWave();
+      clearTimeout(timers[c]);
+      if (p.ble || baseWave) {
+        levels[c] = target;
+      } else if (p.v === 4) {
+        // Start from zero and use a bounded temporary task, including for relative adjustments.
+        clear(c);
+        if (target) rpc(p, "device.op", { s, c, t: 4, v: target, d, im: true });
+      } else v3(p, "strength-" + (c + 1) + "+2+" + target);
       levels[c] = target;
-    } else if (p.v === 4) {
-      // Start from zero and use a bounded temporary task, including for relative adjustments.
-      clear(c);
-      if (target) rpc(p, "device.op", { s, c, t: 4, v: target, d, im: true });
-    } else v3(p, "strength-" + (c + 1) + "+2+" + target);
-    levels[c] = target;
-    report(p, "info", "channel.target", { channel, target, ms: d });
-    timers[c] = setTimeout(() => clear(c), d);
-    if (combined && target > 0) sendWave();
+      report(p, "info", "channel.target", { channel, target, ms: d });
+      timers[c] = setTimeout(() => clear(c), d);
+      if (combined && target > 0) sendWave();
+    }
   }
   function tick(p, force = false) {
     const at = Date.now();
@@ -303,7 +480,9 @@ export function device(
     const frames = p.pulses.map((q) =>
       Array.from(
         Buffer.from(
-          q?.v[Math.floor((at - q.start) / 100)] || "0A0A0A0A00000000",
+          q?.v[
+            Math.floor((at - q.start) / 100) % (q.loop ? q.v.length : Infinity)
+          ] || "0A0A0A0A00000000",
           "hex",
         ),
       ),
@@ -378,6 +557,13 @@ export function device(
       if (selected?.p === p) stop();
       return;
     }
+    if (x.t === "resp" && p === selected?.p) {
+      const task = pending.find((item) => item && item.reqId === x.reqId);
+      if (task) {
+        task.resolve(x.result);
+        return;
+      }
+    }
     if (x.ev === "custom.action")
       return emit({ type: "feedback", value: x.action, raw: x });
     if (x.ev === "devices.snapshot" || x.result?.devices) p.slots.clear();
@@ -402,6 +588,13 @@ export function device(
         p.slots.get(selected.s).slotState?.hasDevice === false)
     )
       stop();
+    if (selected?.p === p && x.ev === "slots.patch") {
+      const props = p.slots.get(selected.s)?.props;
+      if (props?.intensityA > cap || props?.intensityB > cap) {
+        stop();
+        log("DG-LAB 上报强度超过授权上限，已锁定");
+      }
+    }
     if (x.ev || x.result?.devices)
       emit({
         type: x.ev === "slots.patch" ? "strength" : "device",
@@ -650,6 +843,7 @@ export default {
     急停: [],
   },
   defaults: {
+    dgVersion: 2,
     action: "波形",
     channel: "A",
     wave: "BUBBLE",
@@ -693,7 +887,7 @@ export default {
       },
       execute(op) {
         if (op.action === "急停") return stop();
-        dg.command({ value: 0, ms: 1000, ...op });
+        return dg.command({ value: 0, ms: 1000, ...op });
       },
     };
   },

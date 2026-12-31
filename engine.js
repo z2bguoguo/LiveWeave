@@ -4,6 +4,7 @@ import {
   spec,
   modules,
   validEdge,
+  obsoleteDevice,
   flowPorts,
   inputFields,
   peripherals,
@@ -286,7 +287,10 @@ export function engine(state, output, journal, simulation = false) {
           journal?.info("node.action", { id: n.id, kind: n.type });
         let port = "next";
         const branch = (b) => (port = b ? "yes" : "no");
-        if (n.type !== "event") {
+        if (obsoleteDevice(n.type, d)) {
+          journal?.info("node.obsolete", { id: n.id, family: d.family });
+          output("log", "已跳过旧版 DG-LAB 节点，请新建并重新接线");
+        } else if (n.type !== "event") {
           const plugin = modules.logic[n.type] || modules.outputs[n.type];
           const readInput = (key, field = plugin.fields?.[key]) => {
             if (

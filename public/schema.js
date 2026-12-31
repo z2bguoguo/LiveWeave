@@ -202,6 +202,14 @@ export const sockets = [
   "limit",
   "template",
 ];
+export function obsoleteDevice(type, d) {
+  return (
+    type === "device" &&
+    d.family === "dg" &&
+    d.dgVersion !== 2 &&
+    !["急停", "归零", "清除"].includes(d.action)
+  );
+}
 export function inputFields(type, d) {
   if (type === "device")
     return [
@@ -253,6 +261,7 @@ export function migrate(config) {
           ...spec.device?.[2],
           ...n.data,
           family: "dg",
+          dgVersion: 1,
           ...(stop ? { action: "急停" } : {}),
         };
       }
