@@ -485,6 +485,10 @@ Source: https://z2bguoguo.github.io/LiveWeave/plugins.html
 
 在「设备」输出中先选插件，再选动作。字段会随动作变化。Home Assistant 可监控单个实体，首次读取建立基线，之后约每三秒检查变化。OpenRGB 的控制器从 0 开始，断开不会自动恢复之前的灯效。具体兼容条件见[外设接入参考](https://github.com/z2bguoguo/LiveWeave/blob/main/PERIPHERALS.md)。
 
+### DG-LAB 已连接，蓝图仍提示未授权
+
+扫码后能看到通道状态，只表示设备能上报数据。在「外设 → DG-LAB」选择目标、设置软件上限并点击「授权 5 分钟」。保存配置会清空输出并取消等待任务，新蓝图可在原上限和剩余时间内控制同一设备。到期、急停、断线或更换二维码后需重新授权。仅授权到期时无需换码。
+
 ## 安装和卸载
 
 1. 正常退出工作台，备份 `data` 和自己的插件。先看来源、代码、外部进程和依赖。第三方插件没有沙箱，具备当前用户的文件和网络权限。
@@ -1135,6 +1139,10 @@ Chat, queues and OBS work without hardware. Use authorized devices, test with si
 | YOKONEX | Configured game and authorized app session | Confirm account and connection state. |
 
 Choose the family before choosing an action on 设备. Available fields follow the action. See the [Chinese compatibility notes](https://github.com/z2bguoguo/LiveWeave/blob/main/PERIPHERALS.md).
+
+### DG-LAB reports channel data but blocks output
+
+Pairing allows status updates. Under 外设 → DG-LAB, select the target, set the software limit and choose 授权 5 分钟. Saving clears outputs and cancels pending tasks. The saved blueprint can control the same target under the original limit until the original deadline. Authorize again after expiry, an emergency stop, a disconnect or QR rotation. Expiry alone does not require a new QR code.
 
 ## Install or remove
 
