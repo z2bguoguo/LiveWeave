@@ -22,7 +22,15 @@ Under 外设 → DG-LAB, select the target, set the limit and choose 授权本�
 
 The software target and last reported channel level are separate from physical output. A dash means no report. Intensity actions do not send pulse frames. Increases use the current software target, which returns to zero when its duration ends. Intensity commands less than 500 ms apart on one channel are rejected without replay.
 
-To request both, explicitly select 设备 → DG-LAB → 强度与波形 and set the channel, target, waveform and duration. The task clears and resets at the end. Simulate first, then check limits and connection with no body contact. Do not raise limits to troubleshoot the display.
+To request both, explicitly select 设备 → DG-LAB → 强度与波形 and set the channel, target, waveform and duration. V4 reads the channel level and only adjusts the difference when needed. It checks the result before starting the waveform. Timed tasks clear and reset at the end. Simulate first, then check limits and connection with no body contact. Do not raise limits to troubleshoot the display.
+
+### Holding a channel and migrating old graphs
+
+Starting with Build 25, legacy DG-LAB intensity and waveform nodes are marked 已失效. Execution skips them and continues along the existing wire. Copies remain inactive. Create a new 设备 node, select DG-LAB, configure it and reconnect the wires. Existing clear, zero and emergency stop nodes remain active.
+
+Enter 100–10000 milliseconds or `-1`. The latter holds the channel until its next accepted command, without blocking the graph or the other channel. A waveform alone does not set intensity. Use 强度与波形 for both. Rate-limited commands do not take over. The device panel shows held channels.
+
+Clearing, zeroing, saving, stopping or disconnecting ends the affected hold. Reconnection never resumes it. V4 uses short tasks renewed locally. Keep an independent way to stop the device if a connection fails.
 
 ## Install or remove
 
