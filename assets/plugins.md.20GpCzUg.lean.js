@@ -1,1 +1,0 @@
-import{_ as a,o as d,c as e,a2 as r}from"./chunks/framework.DIJaI3IJ.js";const u=JSON.parse('{"title":"外设与插件安装","description":"","frontmatter":{},"headers":[],"relativePath":"plugins.md","filePath":"plugins.md"}'),o={name:"plugins.md"};function i(l,t,n,h,s,c){return d(),e("div",null,[...t[0]||(t[0]=[r("",19)])])}const b=a(o,[["render",i]]);export{u as __pageData,b as default};
