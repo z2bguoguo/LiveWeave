@@ -2355,12 +2355,10 @@ function App({ info }) {
   const levels = Array.isArray(d.levels) ? d.levels.join("/") : "—";
   async function store() {
     validate(c);
-    await api("save", c);
+    const result = await api("save", c);
     info.config = c;
     save(c);
-    toast(
-      d.bleSession ? "配置已保存，蓝牙授权保留" : "配置已保存，DG-LAB 已锁定",
-    );
+    toast("配置已保存，" + result.authorization);
   }
   return (
     <>
@@ -2502,7 +2500,9 @@ function App({ info }) {
                 Math.ceil((d.until - now) / 1000) +
                 " 秒  A/B " +
                 levels
-              : "DG-LAB 已锁定"}
+              : d.slots?.length
+                ? "DG-LAB 已连接 · 请到外设授权"
+                : "DG-LAB 已锁定"}
         </span>
         {demo && <button onClick={() => preview(null)}>模拟预览 ×</button>}
         <span className="grow" />

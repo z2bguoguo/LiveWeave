@@ -253,16 +253,21 @@ function broadcast(name, data) {
   const message = "event: " + name + "\ndata: " + JSON.stringify(data) + "\n\n";
   for (const r of clients) if (!r.writableNeedDrain) r.write(message);
 }
-function halt(preserveBLE = false) {
+function halt(mode = false) {
   abort.abort();
   abort = new AbortController();
-  if (preserveBLE) dg.resetOutputs();
+  if (mode) dg.resetOutputs({ saving: mode === "save" });
   else dg.stop();
-  log(
-    dg.status().bleSession
-      ? "已清空输出和等待任务，保留蓝牙授权"
-      : "已锁定 DG-LAB 并取消等待任务",
-  );
+  const d = dg.status();
+  const authorization = d.bleSession
+    ? "蓝牙授权保留"
+    : d.armed
+      ? "扫码授权保留，倒计时不变"
+      : d.slots?.length
+        ? "DG-LAB 已连接，请到外设授权"
+        : "DG-LAB 已锁定";
+  log("已清空输出和等待任务，" + authorization);
+  return authorization;
 }
 function output(k, v, signal, initialDevice) {
   journal.trace("flow.output", {
@@ -695,7 +700,7 @@ async function route(req, res) {
       case "/save":
         validate(b);
         put("config", b);
-        halt(true);
+        result = { authorization: halt("save") };
         config = b;
         bindings();
         for (const r of clients) r.write("event: config\ndata: 1\n\n");

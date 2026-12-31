@@ -14,6 +14,10 @@ Chat, queues and OBS work without hardware. Use authorized devices, test with si
 
 Choose the family before choosing an action on 设备. Available fields follow the action. See the [Chinese compatibility notes](https://github.com/z2bguoguo/LiveWeave/blob/main/PERIPHERALS.md).
 
+### DG-LAB reports channel data but blocks output
+
+Pairing allows status updates. Under 外设 → DG-LAB, select the target, set the software limit and choose 授权 5 分钟. Saving clears outputs and cancels pending tasks. The saved blueprint can control the same target under the original limit until the original deadline. Authorize again after expiry, an emergency stop, a disconnect or QR rotation. Expiry alone does not require a new QR code.
+
 ## Install or remove
 
 1. Exit and back up `data` and your custom plugins. Review code, helper processes and dependencies. Extensions run unsandboxed with your user privileges.

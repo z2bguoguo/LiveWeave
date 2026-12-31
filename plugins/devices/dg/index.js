@@ -197,6 +197,12 @@ export function device(
     clear(0);
     clear(1);
   }
+  function expire() {
+    if (selected && until !== null && Date.now() >= until) {
+      stop();
+      log("DG-LAB 扫码授权已到期，请到「外设 → DG-LAB」重新授权");
+    }
+  }
   function command({ channel, action, value, ms, wave }) {
     journal?.info("dg.command", {
       channel,
@@ -206,8 +212,13 @@ export function device(
       wave,
       armed: !!selected,
     });
-    if (!selected || (until !== null && Date.now() >= until))
-      throw Error("设备未授权或授权已过期");
+    expire();
+    if (!selected)
+      throw Error(
+        status().slots.length
+          ? "DG-LAB 已连接但未授权，请到「外设 → DG-LAB」选择设备并授权"
+          : "DG-LAB 暂无可选设备，请到「外设 → DG-LAB」连接并授权",
+      );
     const { p, s } = selected,
       c = channel === "B" ? 1 : 0;
     if (!["A", "B"].includes(channel)) throw Error("无效通道");
@@ -552,9 +563,7 @@ export function device(
         });
     });
   });
-  const expiry = setInterval(() => {
-    if (selected && until !== null && Date.now() >= until) stop();
-  }, 250).unref();
+  const expiry = setInterval(expire, 250).unref();
   const beat = setInterval(() => {
     const now = Date.now();
     for (const p of peers.values()) {
@@ -582,8 +591,19 @@ export function device(
     command,
     arm,
     stop,
-    resetOutputs() {
-      if (!selected?.p.ble) return stop();
+    resetOutputs({ saving = false } = {}) {
+      expire();
+      if (!selected) return;
+      const { p, s } = selected;
+      if (
+        !p.ble &&
+        (!saving ||
+          peers.get(p.id) !== p ||
+          p.ws.readyState !== 1 ||
+          !p.slots.has(s) ||
+          p.slots.get(s).slotState?.hasDevice === false)
+      )
+        return stop();
       clear(0);
       clear(1);
     },

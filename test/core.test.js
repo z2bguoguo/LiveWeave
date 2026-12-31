@@ -128,10 +128,30 @@ for (const v of [3, 4])
         v === 4 ? m.data?.data?.v === 5 : m.message === "strength-1+2+5",
       ),
     );
+    const { target, cap, until: deadline } = dg.status();
+    const save = () => dg.resetOutputs({ saving: true });
+    save();
+    save();
+    assert.deepEqual(dg.status().levels, [0, 0]);
+    assert.equal(dg.status().target, target);
+    assert.equal(dg.status().cap, cap);
+    assert.equal(dg.status().until, deadline);
     dg.command({ ...op, action: "清除" });
-    await until(() => dg.status().levels[0] === 0);
     dg.stop();
-    assert.throws(() => dg.command(op));
+    save();
+    assert.throws(() => dg.command(op), /已连接但未授权/);
+    dg.arm(target, cap);
+    dg.resetOutputs();
+    assert.equal(dg.status().armed, false);
+    dg.arm(target, cap);
+    t.mock.timers.enable({ apis: ["Date"], now: dg.status().until });
+    save();
+    assert.equal(dg.status().armed, false);
+    assert.throws(() => dg.command(op), /未授权/);
+    dg.arm(target, cap);
+    dg.rotate();
+    save();
+    assert.equal(dg.status().armed, false);
   });
 test("local BLE bridge requires localhost origin, relays both channels and clears on stop", async (t) => {
   const server = http.createServer(),
