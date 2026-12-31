@@ -487,7 +487,13 @@ Source: https://z2bguoguo.github.io/LiveWeave/plugins.html
 
 ### DG-LAB 已连接，蓝图仍提示未授权
 
-扫码后能看到通道状态，只表示设备能上报数据。在「外设 → DG-LAB」选择目标、设置软件上限并点击「授权 5 分钟」。保存配置会清空输出并取消等待任务，新蓝图可在原上限和剩余时间内控制同一设备。到期、急停、断线或更换二维码后需重新授权。仅授权到期时无需换码。
+扫码后在「外设 → DG-LAB」选择目标、设置软件上限并点击「授权本次扫码连接」。授权没有倒计时。保存会清空输出并取消等待任务，新蓝图沿用当前连接的授权。急停、断线、换码、退出后需重新授权。
+
+### 软件目标有数值，手机显示零
+
+软件目标、手机最近上报的通道值和设备实际输出是不同的信息。未收到上报时显示「—」。单独「设置」「增加」等强度动作不发送波形。「增加」以尚未归零的软件目标为基准，到时归零。同一通道的强度指令至少间隔 500 毫秒，过快的指令被拒绝，不排队补发。
+
+需要两项同时生效时，选择「设备 → DG-LAB → 强度与波形」，明确配置通道、目标值、波形和持续时间。到时清除并归零。先使用模拟预览，并在设备未接触人体时确认连接和限制。不要根据显示值自行提高上限。
 
 ## 安装和卸载
 
@@ -587,6 +593,8 @@ Ctrl+S 保存蓝图和画布。运行中的变量、队列、显隐和内容覆�
 ## 更新与镜像
 
 通过 `start.cmd` 启动 Windows 便携版，点击版本号。可切换自动更新，或点击「检查更新」后按提示下载。看到「待重启」后，正常关闭再启动。源码开发模式只用于运行和检查，不能自动安装便携版。
+
+从第 24 版开始，自动和手动在线更新均按文件差异下载，可跨版本更新。旧更新器首次升级仍需完整包。客户端分段读取 ZIP 目录和变化文件，复用未变化的本地文件，在新目录重建并离线验证整包总哈希与 Sigstore 签名。仍需预留完整解包空间。若镜像不支持 HTTP Range，会依次换源；所有来源都失败时保留当前版本，请从发布页手动下载。
 
 镜像设置每行一个 HTTPS 前缀，最多五个。使用能在前缀后拼接完整 GitHub URL 的服务，按顺序尝试并最终直连。留空表示仅直连。不要把令牌、账号、查询参数放入镜像地址。
 
@@ -1142,7 +1150,13 @@ Choose the family before choosing an action on 设备. Available fields follow t
 
 ### DG-LAB reports channel data but blocks output
 
-Pairing allows status updates. Under 外设 → DG-LAB, select the target, set the software limit and choose 授权 5 分钟. Saving clears outputs and cancels pending tasks. The saved blueprint can control the same target under the original limit until the original deadline. Authorize again after expiry, an emergency stop, a disconnect or QR rotation. Expiry alone does not require a new QR code.
+Under 外设 → DG-LAB, select the target, set the limit and choose 授权本次扫码连接. Authorization lasts for the connection with no countdown. Saving clears outputs and pending work while retaining authorization. Authorize again after an emergency stop, disconnect, QR rotation or shutdown.
+
+### The target changes but the app shows zero
+
+The software target and last reported channel level are separate from physical output. A dash means no report. Intensity actions do not send pulse frames. Increases use the current software target, which returns to zero when its duration ends. Intensity commands less than 500 ms apart on one channel are rejected without replay.
+
+To request both, explicitly select 设备 → DG-LAB → 强度与波形 and set the channel, target, waveform and duration. The task clears and resets at the end. Simulate first, then check limits and connection with no body contact. Do not raise limits to troubleshoot the display.
 
 ## Install or remove
 
@@ -1224,6 +1238,8 @@ Save, disconnect and stop with Ctrl+C. Close every process using the data direct
 ## Updates
 
 Click the version label in a Windows portable session launched via `start.cmd`. Enable automatic checks or choose 检查更新 and download. Restart after 待重启. Development runs cannot install portable updates.
+
+Starting with Build 24, automatic and manual in-app downloads use file differences even across skipped builds. Older updaters download a full package once. The updater reads the ZIP directory and changed entries with HTTP Range, reuses unchanged files and verifies the complete tree and Sigstore signature offline. Allow space for a full staged copy. Sources without range support are skipped. If none work, the current build stays active and a manual download is available on the releases page.
 
 Configure up to five trusted HTTPS mirror prefixes, one per line. Each must accept a full GitHub URL after its prefix. Direct access is the fallback. Leave the list empty for direct downloads. Do not include credentials or query strings.
 

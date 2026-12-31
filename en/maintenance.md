@@ -17,6 +17,8 @@ Save, disconnect and stop with Ctrl+C. Close every process using the data direct
 
 Click the version label in a Windows portable session launched via `start.cmd`. Enable automatic checks or choose 检查更新 and download. Restart after 待重启. Development runs cannot install portable updates.
 
+Starting with Build 24, automatic and manual in-app downloads use file differences even across skipped builds. Older updaters download a full package once. The updater reads the ZIP directory and changed entries with HTTP Range, reuses unchanged files and verifies the complete tree and Sigstore signature offline. Allow space for a full staged copy. Sources without range support are skipped. If none work, the current build stays active and a manual download is available on the releases page.
+
 Configure up to five trusted HTTPS mirror prefixes, one per line. Each must accept a full GitHub URL after its prefix. Direct access is the fallback. Leave the list empty for direct downloads. Do not include credentials or query strings.
 
 ## One-time migration from Build 21 or earlier
