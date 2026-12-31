@@ -16,7 +16,13 @@ Choose the family before choosing an action on 设备. Available fields follow t
 
 ### DG-LAB reports channel data but blocks output
 
-Pairing allows status updates. Under 外设 → DG-LAB, select the target, set the software limit and choose 授权 5 分钟. Saving clears outputs and cancels pending tasks. The saved blueprint can control the same target under the original limit until the original deadline. Authorize again after expiry, an emergency stop, a disconnect or QR rotation. Expiry alone does not require a new QR code.
+Under 外设 → DG-LAB, select the target, set the limit and choose 授权本次扫码连接. Authorization lasts for the connection with no countdown. Saving clears outputs and pending work while retaining authorization. Authorize again after an emergency stop, disconnect, QR rotation or shutdown.
+
+### The target changes but the app shows zero
+
+The software target and last reported channel level are separate from physical output. A dash means no report. Intensity actions do not send pulse frames. Increases use the current software target, which returns to zero when its duration ends. Intensity commands less than 500 ms apart on one channel are rejected without replay.
+
+To request both, explicitly select 设备 → DG-LAB → 强度与波形 and set the channel, target, waveform and duration. The task clears and resets at the end. Simulate first, then check limits and connection with no body contact. Do not raise limits to troubleshoot the display.
 
 ## Install or remove
 

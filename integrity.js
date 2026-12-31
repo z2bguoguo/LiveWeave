@@ -21,8 +21,7 @@ export { signatureFile };
 const read = (dir, name) => readFileSync(join(dir, name), "utf8");
 const metadata = (dir) =>
   JSON.parse(read(dir, "build.json").replace(/^\uFEFF/, ""));
-export function aggregate(dir, installed = false) {
-  const hash = createHash("sha256").update("LiveWeave:files:v2\0");
+export function releaseFiles(dir, installed = false) {
   const paths = [];
   const bundled = installed ? metadata(dir).bundledPlugins : null;
   function walk(base) {
@@ -50,6 +49,11 @@ export function aggregate(dir, installed = false) {
     }
   }
   walk("");
+  return paths;
+}
+export function aggregate(dir, installed = false) {
+  const hash = createHash("sha256").update("LiveWeave:files:v2\0");
+  const paths = releaseFiles(dir, installed);
   const buf = Buffer.allocUnsafe(256 * 1024);
   for (const path of paths.sort((a, b) =>
     Buffer.compare(Buffer.from(a), Buffer.from(b)),

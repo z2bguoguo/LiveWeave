@@ -262,7 +262,7 @@ function halt(mode = false) {
   const authorization = d.bleSession
     ? "蓝牙授权保留"
     : d.armed
-      ? "扫码授权保留，倒计时不变"
+      ? "扫码授权保留，本次连接内有效"
       : d.slots?.length
         ? "DG-LAB 已连接，请到外设授权"
         : "DG-LAB 已锁定";
@@ -370,7 +370,7 @@ function handleEvent(e, kind, target) {
         (e.platformName ? e.platformName + " · " : "") +
           (events[e.type] || e.type),
         e.user,
-        e.text || e.gift || e.value || e.cmd,
+        e.text || e.gift || (e.value ?? e.cmd),
       ].join(" "),
       false,
     );

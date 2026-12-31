@@ -47,6 +47,8 @@ export function device(
       reqId: x?.reqId,
       rpcMs,
       error: x?.error,
+      reason: x?.result?.reason,
+      taskType: x?.result?.type,
       kind: x?.t,
       action: x?.action,
       devices: (x?.result?.devices || x?.devices || x?.slots)?.map?.((d) => ({
@@ -84,7 +86,6 @@ export function device(
   const wss = new WebSocketServer({ noServer: true, maxPayload: 65536 });
   let token = randomUUID(),
     selected,
-    until = 0,
     cap = 0;
   const peers = new Map(),
     levels = [0, 0],
@@ -138,7 +139,6 @@ export function device(
   }
   function stop() {
     if (selected) report(selected.p, "info", "locked");
-    until = 0;
     clear(0);
     clear(1);
     selected = null;
@@ -158,7 +158,7 @@ export function device(
         });
     return {
       slots,
-      until,
+      until: selected ? null : 0, // Legacy variable: connected sessions have no deadline.
       armed: !!selected,
       bleSession: !!selected?.p.ble,
       cap,
@@ -185,23 +185,20 @@ export function device(
       throw Error("上限须为 1–100 的整数");
     const p = peers.get(id.split("/")[0]),
       s = id.slice(id.indexOf("/") + 1);
-    if (!p?.slots.has(s)) throw Error("请先配对并选择设备");
+    if (
+      !p?.slots.has(s) ||
+      p.ws.readyState !== 1 ||
+      p.slots.get(s).slotState?.hasDevice === false
+    )
+      throw Error("请先配对并选择设备");
     selected = { p, s, id };
     cap = max;
-    until = p.ble ? null : Date.now() + 300000;
     report(p, "info", "armed", {
       cap,
-      seconds: p.ble ? null : 300,
-      session: p.ble,
+      session: true,
     });
     clear(0);
     clear(1);
-  }
-  function expire() {
-    if (selected && until !== null && Date.now() >= until) {
-      stop();
-      log("DG-LAB 扫码授权已到期，请到「外设 → DG-LAB」重新授权");
-    }
   }
   function command({ channel, action, value, ms, wave }) {
     journal?.info("dg.command", {
@@ -211,8 +208,8 @@ export function device(
       ms,
       wave,
       armed: !!selected,
+      wave,
     });
-    expire();
     if (!selected)
       throw Error(
         status().slots.length
@@ -232,11 +229,20 @@ export function device(
     )
       throw Error("数值无效，持续时间限 100–10000 ms");
     const pulse = action === "波形";
-    if (!pulse && Date.now() - last[c] < 500) throw Error("强度指令过快");
+    const combined = action === "强度与波形";
+    const remaining = 500 - (Date.now() - last[c]);
+    if (!pulse && remaining > 0)
+      throw Error(
+        "DG-LAB " +
+          channel +
+          " 通道强度指令间隔至少 500 毫秒，本次未发送，还需等待 " +
+          remaining +
+          " 毫秒",
+      );
     const d = Math.floor(ms),
       frames = COYOTE_WAVEFORMS[wave]?.raw;
-    if (pulse) {
-      if (!frames?.length) throw Error("未知波形");
+    if ((pulse || combined) && !frames?.length) throw Error("未知波形");
+    function sendWave() {
       const v = Array.from(
         { length: Math.ceil(d / 100) },
         (_, i) => frames[i % frames.length],
@@ -250,17 +256,16 @@ export function device(
         v3(p, "clear-" + (c + 1));
         clearInterval(pulseTimers[c]);
         const next = () => {
-          if (selected?.p !== p || (until !== null && Date.now() >= until))
-            return clearInterval(pulseTimers[c]);
+          if (selected?.p !== p) return clearInterval(pulseTimers[c]);
           v3(p, "pulse-" + channel + ":" + JSON.stringify(v.splice(0, 10)));
           if (!v.length) clearInterval(pulseTimers[c]);
         };
         pulseTimers[c] = setInterval(next, 1000);
         next();
       }
-      return;
     }
-    if (!["设置", "增加", "减少", "临时"].includes(action))
+    if (pulse) return sendWave();
+    if (!combined && !["设置", "增加", "减少", "临时"].includes(action))
       throw Error("未知操作");
     const n = Math.max(0, Math.floor(value)),
       target = Math.min(
@@ -286,6 +291,7 @@ export function device(
     levels[c] = target;
     report(p, "info", "channel.target", { channel, target, ms: d });
     timers[c] = setTimeout(() => clear(c), d);
+    if (combined && target > 0) sendWave();
   }
   function tick(p, force = false) {
     const at = Date.now();
@@ -390,7 +396,12 @@ export function device(
         slotState: { ...prev?.slotState, ...d.slotState },
       });
     }
-    if (selected?.p === p && !p.slots.has(selected.s)) stop();
+    if (
+      selected?.p === p &&
+      (!p.slots.has(selected.s) ||
+        p.slots.get(selected.s).slotState?.hasDevice === false)
+    )
+      stop();
     if (x.ev || x.result?.devices)
       emit({
         type: x.ev === "slots.patch" ? "strength" : "device",
@@ -563,7 +574,6 @@ export function device(
         });
     });
   });
-  const expiry = setInterval(expire, 250).unref();
   const beat = setInterval(() => {
     const now = Date.now();
     for (const p of peers.values()) {
@@ -583,7 +593,6 @@ export function device(
   }, heartbeatMs).unref();
   server.once("close", () => {
     clearInterval(beat);
-    clearInterval(expiry);
     clearInterval(bleClock);
   });
   return {
@@ -592,7 +601,6 @@ export function device(
     arm,
     stop,
     resetOutputs({ saving = false } = {}) {
-      expire();
       if (!selected) return;
       const { p, s } = selected;
       if (
@@ -632,6 +640,7 @@ export default {
   order: 0,
   actions: {
     波形: ["channel", "wave", "ms"],
+    强度与波形: ["channel", "value", "wave", "ms"],
     增加: ["channel", "value", "ms"],
     减少: ["channel", "value", "ms"],
     设置: ["channel", "value", "ms"],
@@ -663,7 +672,7 @@ export default {
           log(
             dg.status().bleSession
               ? "DG-LAB 蓝牙已授权，本次连接内有效"
-              : "DG-LAB 扫码设备已授权 5 分钟",
+              : "DG-LAB 扫码设备已授权，本次连接内有效",
           );
         },
         "/halt": stop,

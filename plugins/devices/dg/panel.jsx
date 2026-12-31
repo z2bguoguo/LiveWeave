@@ -17,6 +17,9 @@ export function createPanel({ api, Input, field, json }) {
     const d = live.state.devices?.dg || live.state.device;
     const target = d.slots?.find((s) => s.id === id);
     const isBLE = target?.ble;
+    const props = d.slots?.find((s) => s.id === d.target)?.props;
+    const a = props?.intensityA ?? props?.a ?? "—";
+    const b = props?.intensityB ?? props?.b ?? "—";
     effect(() => {
       if (!target && d.slots?.length)
         choose(d.target || d.slots.find((x) => x.ble)?.id || d.slots[0].id);
@@ -33,6 +36,12 @@ export function createPanel({ api, Input, field, json }) {
             <h2>DG-LAB</h2>
             {d.slots?.find((s) => s.id === d.target)?.name || "当前未授权设备"}
           </div>
+          {d.armed && (
+            <div>
+              软件目标 A/B {d.levels?.join("/")} · 最近上报 A/B {a}/{b}
+              <small>（上报值不代表实测输出）</small>
+            </div>
+          )}
           <button className="red" onClick={() => api("devices/dg/stop")}>
             <Square />
             急停并锁定
@@ -111,10 +120,10 @@ export function createPanel({ api, Input, field, json }) {
             <p>
               {isBLE
                 ? "蓝牙直连不计时。授权在当前连接内持续有效，急停、超限保护或断开连接后需重新授权。"
-                : "扫码只建立连接。选择目标并授权后，蓝图才能控制设备。保存会清空输出，保留剩余授权时间。"}
+                : "扫码只建立连接。选择目标并授权后，蓝图才能控制设备。本次连接授权不限时，急停、换码或断线后需重新授权。"}
             </p>
             <p>
-              强度与波形分别配置。请先在设备端设置限制，保持物理开关可用。软件急停依赖连接，断线时请立即在设备端停止。
+              单独调整强度不会发送波形。要同时发送，请在设备节点选择「强度与波形」。请先在设备端设置限制，保持物理开关可用。软件急停依赖连接，断线时请立即在设备端停止。
             </p>
             <button
               className="red"
@@ -123,7 +132,7 @@ export function createPanel({ api, Input, field, json }) {
                   confirm(
                     isBLE
                       ? "允许已启用的蓝图在本次蓝牙连接期间控制所选设备？授权不计时，保存蓝图仍保留授权。"
-                      : "允许已启用的蓝图控制所选设备 5 分钟？保存后新蓝图也能使用剩余授权时间，到期自动锁定。",
+                      : "允许已启用的蓝图在本次扫码连接内控制所选设备？不限时，保存后新蓝图也能使用该授权。急停、换码或断线后失效。",
                   )
                 )
                   api("arm", { id, cap });
@@ -133,7 +142,7 @@ export function createPanel({ api, Input, field, json }) {
                 ? d.target === id
                   ? "更新蓝牙授权"
                   : "授权本次蓝牙连接"
-                : "授权 5 分钟"}
+                : "授权本次扫码连接"}
             </button>
             {d.links?.map((link) => (
               <p key={link.ref}>

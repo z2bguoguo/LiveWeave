@@ -117,10 +117,7 @@ for (const v of [3, 4])
     const op = { action: "增加", value: 99, ms: 200, channel: "A" };
     assert.throws(() => dg.command(op));
     dg.arm(dg.status().slots[0].id, 5);
-    assert.ok(
-      dg.status().until > Date.now() &&
-        dg.status().until <= Date.now() + 300000,
-    );
+    assert.equal(dg.status().until, null);
     dg.command(op);
     assert.deepEqual(dg.status().levels, [5, 0]);
     await until(() =>
@@ -144,11 +141,23 @@ for (const v of [3, 4])
     dg.resetOutputs();
     assert.equal(dg.status().armed, false);
     dg.arm(target, cap);
-    t.mock.timers.enable({ apis: ["Date"], now: dg.status().until });
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 86400000 });
     save();
-    assert.equal(dg.status().armed, false);
-    assert.throws(() => dg.command(op), /未授权/);
-    dg.arm(target, cap);
+    assert.equal(dg.status().armed, true);
+    const both = { ...op, action: "强度与波形", wave: "BUBBLE" };
+    assert.throws(() => dg.command({ ...both, wave: "unknown" }), /未知波形/);
+    assert.deepEqual(dg.status().levels, [0, 0]);
+    dg.command(both);
+    assert.throws(() => dg.command(both), /500 毫秒/);
+    assert.deepEqual(dg.status().levels, [5, 0]);
+    await until(() =>
+      messages.some((m) =>
+        v === 4
+          ? m.data?.data?.t === 0 && m.data.data.v.length === 2
+          : m.message?.startsWith("pulse-A:"),
+      ),
+    );
+    await until(() => dg.status().levels[0] === 0);
     dg.rotate();
     save();
     assert.equal(dg.status().armed, false);

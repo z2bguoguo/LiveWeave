@@ -207,15 +207,20 @@ jobs:
           mkdirSync(root)
           writeFileSync(root+'/build.json',JSON.stringify({number:record.number-1}))
           writeFileSync(root+'/trust-root.json',JSON.stringify(trust))
-          const calls=[]
-          const fetcher=async url=>{
+          const calls=[], zip=readFileSync('../LiveWeave-Windows-x64.zip')
+          writeFileSync(root+'/node.exe',readFileSync('node.exe'))
+          const fetcher=async (url,{headers})=>{
             calls.push(url)
             if(url.startsWith(mirror))return new Response('broken archive')
-            return new Response(readFileSync('../LiveWeave-Windows-x64.zip'))
+            const [start,end]=headers.Range.slice(6).split('-').map(Number)
+            return new Response(zip.subarray(start,end+1), {status:206,headers:{'Content-Range':'bytes '+start+'-'+end+'/'+zip.length}})
           }
-          await stageUpdate({dir,found:{record,prefix:mirror},trust,current:record.number-1,fetcher,prefixes:[mirror],report:()=>{}})
+          const stats=await stageUpdate({installed:root,dir,found:{record,prefix:mirror},trust,current:record.number-1,fetcher,prefixes:[mirror],report:()=>{}})
           const url=archiveUrl(record.number)
-          assert.deepEqual(calls,[mirror+url,url])
+          assert.equal(calls[0],mirror+url)
+          assert.ok(calls.slice(1).every(x=>x===url))
+          assert.ok(stats.reused>=1 && stats.bytes<zip.length)
+          console.log('差异更新验证通过',stats)
           assert.equal(selectBuild(root),dir+'/build-'+record.number)
           console.log('LiveWeave 已验证签名包下载、损坏镜像回退、暂存和重启选版')
           appendFileSync('server.js',' ')

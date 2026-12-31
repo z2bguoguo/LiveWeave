@@ -1,5 +1,5 @@
 import { checkDirectory, trustFor, signatureFile } from "./integrity.js";
-import { mirrors, latest, fetchZip, unpack } from "./delivery.js";
+import { mirrors, latest, downloadDelta } from "./delivery.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -11,8 +11,6 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-
-import { writeFile } from "node:fs/promises";
 
 import { fileURLToPath } from "node:url";
 
@@ -131,7 +129,8 @@ export function updater(
           report("available", "可更新到第 " + asset.number + " 版");
           return;
         }
-        await stageUpdate({
+        const stats = await stageUpdate({
+          installed,
           dir,
           found,
           trust,
@@ -140,7 +139,17 @@ export function updater(
           prefixes: state.mirrors,
           report,
         });
-        report("ready", "已校验第 " + asset.number + " 版，下次启动生效");
+        const summary = stats
+          ? "差异下载 " +
+            (stats.bytes / 1048576).toFixed(2) +
+            " MB，复用 " +
+            stats.reused +
+            " 个文件。"
+          : "复用已验证的暂存版本。";
+        report(
+          "ready",
+          summary + "已校验第 " + asset.number + " 版，下次启动生效",
+        );
       } catch (e) {
         report("error", "更新失败，已保留当前版本 · " + e.message);
       }
@@ -185,6 +194,7 @@ export function updater(
 }
 // Write the pointer only after the complete extracted tree passes offline verification.
 export async function stageUpdate({
+  installed = process.cwd(),
   dir,
   found,
   trust,
@@ -202,7 +212,8 @@ export async function stageUpdate({
     const record = checkDirectory(path, trust, asset.number);
     if (record.digest !== asset.digest) throw Error("更新包与签名信息不一致");
   };
-  let valid = false;
+  let valid = false,
+    stats;
   if (existsSync(staged)) {
     try {
       validateStage(staged);
@@ -215,7 +226,6 @@ export async function stageUpdate({
     let error;
     for (const prefix of new Set([found.prefix, ...prefixes, ""])) {
       const id = randomUUID(),
-        zip = join(dir, id + ".zip"),
         temp = join(dir, id);
       try {
         report(
@@ -226,11 +236,15 @@ export async function stageUpdate({
             asset.number +
             " 版并验证签名",
         );
-        await writeFile(zip, await fetchZip(fetcher, prefix, asset.number), {
-          flag: "wx",
-        });
         mkdirSync(temp);
-        await unpack(zip, temp);
+        stats = await downloadDelta(
+          fetcher,
+          prefix,
+          asset.number,
+          installed,
+          temp,
+          (message) => report("downloading", message),
+        );
         validateStage(temp);
         renameSync(temp, staged);
         valid = true;
@@ -238,13 +252,13 @@ export async function stageUpdate({
       } catch (e) {
         error = e;
       } finally {
-        rmSync(zip, { force: true });
         rmSync(temp, { recursive: true, force: true });
       }
     }
     if (!valid) throw error;
   }
   save(join(dir, "next.json"), { number: asset.number });
+  return stats;
 }
 function complete(dir) {
   return [

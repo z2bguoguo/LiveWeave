@@ -2162,7 +2162,7 @@ function Version({ initial }) {
           </label>
           <p>
             {version.enabled
-              ? "启动及运行期间自动检查。新版校验通过后，下次启动时生效。"
+              ? "启动及运行期间自动检查，按文件差异下载，整包验签通过后下次启动生效。"
               : "自动安装仅适用于通过启动脚本运行的 Windows 便携版。"}
           </p>
           <label>
@@ -2211,7 +2211,7 @@ function Version({ initial }) {
               }
             >
               {version.phase === "available" && version.enabled
-                ? "下载更新"
+                ? "下载差异更新"
                 : "检查更新"}
             </button>
             <a href={releases + "latest"} target="_blank" rel="noreferrer">
@@ -2262,7 +2262,7 @@ function App({ info }) {
     [test, testing] = use(false),
     [demo, preview] = use(null),
     [saved, save] = use(info.config),
-    [now, tick] = use(Date.now()),
+    [, tick] = use(Date.now()),
     [online, network] = use(false);
   const overlay = location.pathname === "/overlay";
   effect(() => {
@@ -2493,16 +2493,14 @@ function App({ info }) {
         {online ? "本地服务正常" : "本地服务断开"}
         <span>直播 · {live.source}</span>
         <span>
-          {d.bleSession
-            ? "DG-LAB 蓝牙已授权 · A/B " + levels
-            : d.until > now
-              ? "DG-LAB 已授权 " +
-                Math.ceil((d.until - now) / 1000) +
-                " 秒  A/B " +
-                levels
-              : d.slots?.length
-                ? "DG-LAB 已连接 · 请到外设授权"
-                : "DG-LAB 已锁定"}
+          {d.armed
+            ? "DG-LAB " +
+              (d.bleSession ? "蓝牙" : "扫码") +
+              "已授权 · 目标 A/B " +
+              levels
+            : d.slots?.length
+              ? "DG-LAB 已连接 · 请到外设授权"
+              : "DG-LAB 已锁定"}
         </span>
         {demo && <button onClick={() => preview(null)}>模拟预览 ×</button>}
         <span className="grow" />
