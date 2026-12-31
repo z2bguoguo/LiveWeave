@@ -13,6 +13,8 @@ export function createPanel({ api, Input, field, json }) {
       [qr, image] = use(""),
       [id, choose] = use(""),
       [cap, limit] = use(live.state.devices?.dg?.cap || 5),
+      [sending, setSending] = use(false),
+      [feedback, setFeedback] = use(""),
       [ble, report] = use("");
     const d = live.state.devices?.dg || live.state.device;
     const target = d.slots?.find((s) => s.id === id);
@@ -53,6 +55,42 @@ export function createPanel({ api, Input, field, json }) {
             急停并锁定
           </button>
         </div>
+        {d.resend?.map((op) => {
+          const summary =
+            op.channel +
+            " 通道 · 目标 " +
+            op.value +
+            " · " +
+            (info.waves?.[op.wave]?.label || op.wave) +
+            " · " +
+            (op.ms === -1 ? "持续保持" : op.ms + " 毫秒");
+          return (
+            <p key={op.id}>
+              已确认归零　{summary}　
+              <button
+                disabled={sending}
+                title="仅重发这次组合动作，30 秒内有效，不重跑蓝图"
+                onClick={async () => {
+                  if (!confirm("确认设备已停止并手动重发一次？\n" + summary))
+                    return;
+                  setSending(true);
+                  setFeedback("正在重新检查通道…");
+                  try {
+                    await api("devices/dg/resend", { id: op.id });
+                    setFeedback("已重发，请核对设备上报");
+                  } catch (e) {
+                    setFeedback(e.message);
+                  } finally {
+                    setSending(false);
+                  }
+                }}
+              >
+                重发一次
+              </button>
+            </p>
+          );
+        })}
+        {feedback && <p role="status">{feedback}</p>}
         <div className="cards">
           <article>
             <h2>DG-LAB · 手机扫码</h2>

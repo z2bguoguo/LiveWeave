@@ -93,6 +93,7 @@ export function device(
     holds = [null, null],
     pulseTimers = [null, null],
     pending = [null, null],
+    retries = [null, null],
     last = [-Infinity, -Infinity];
   function send(p, m) {
     if (p?.ws.readyState !== 1) return;
@@ -119,6 +120,7 @@ export function device(
     send(p, { type, clientId: p.token, targetId: p.id, message });
   }
   function cancelChannel(c) {
+    retries[c] = null;
     const queued = pending[c];
     pending[c] = null;
     if (queued) queued.reject(Error("DG-LAB 操作已取消"));
@@ -129,34 +131,31 @@ export function device(
   }
   // Read the base level after clearing temporary tasks. Adjust once, never
   // repeat a relative adjustment during waveform renewal.
-  async function prepareCombined(c, target, start) {
+  async function prepareCombined(c, target, start, op, retrying) {
     const owner = selected,
       { p, s } = owner;
     const item = {};
     pending[c] = item;
-    const request = (method, data) =>
+    const channel = op.channel;
+    const timeoutError = Error("DG-LAB 手机确认超时");
+    const waitFor = (delay, method, data) =>
       new Promise((resolve, reject) => {
-        const timeout = setTimeout(
-          () => item.reject(Error("DG-LAB 未收到手机确认，已取消输出")),
-          2000,
+        const timer = setTimeout(
+          () => (method ? reject(timeoutError) : resolve()),
+          delay,
         );
         item.reject = (error) => {
-          clearTimeout(timeout);
+          clearTimeout(timer);
           reject(error);
         };
         item.resolve = (result) => {
-          clearTimeout(timeout);
+          clearTimeout(timer);
           resolve(result);
         };
-        item.reqId = rpc(p, method, data);
+        item.reqId = method ? rpc(p, method, data) : null;
       });
-    const valid = () =>
-      pending[c] === item && selected === owner && p.ws.readyState === 1;
-    try {
-      await request("device.op.clear", { s, c });
-      if (!valid()) return;
-      const snapshot = await request("devices.get");
-      if (!valid()) return;
+    const request = (method, data) => waitFor(2000, method, data);
+    const checkLevel = (snapshot) => {
       const slot = snapshot?.devices?.find((x) => x.slotId === s);
       const level = slot?.props?.[c ? "intensityB" : "intensityA"];
       const state = slot?.slotState?.[c ? "channelB" : "channelA"];
@@ -171,6 +170,18 @@ export function device(
         target > state?.intensityMax
       )
         throw Error("DG-LAB 无法确认通道状态、静音或超过限制，已取消输出");
+      return level;
+    };
+    let canRetry = false;
+    const valid = () =>
+      pending[c] === item && selected === owner && p.ws.readyState === 1;
+    try {
+      await request("device.op.clear", { s, c });
+      if (!valid()) throw Error("DG-LAB 操作已取消");
+      const snapshot = await request("devices.get");
+      if (!valid()) throw Error("DG-LAB 操作已取消");
+      const level = checkLevel(snapshot);
+      if (retrying && level !== 0) throw Error("DG-LAB 重发前通道未归零");
       const delta = target - level;
       if (delta) {
         const ack = await request("device.op", {
@@ -180,7 +191,7 @@ export function device(
           v: delta,
           im: true,
         });
-        if (!valid()) return;
+        if (!valid()) throw Error("DG-LAB 操作已取消");
         if (
           ack?.type !== 3 ||
           ack?.reason !== "completed" ||
@@ -190,18 +201,40 @@ export function device(
           throw Error("DG-LAB 强度调整未完成，已取消波形");
       }
       if (delta) {
-        const latest = await request("devices.get");
-        if (!valid()) return;
-        const updated = latest?.devices?.find((x) => x.slotId === s);
-        const actual = updated?.props?.[c ? "intensityB" : "intensityA"];
-        if (
-          !Number.isInteger(actual) ||
-          actual <= 0 ||
-          actual > target ||
-          updated.slotState?.hasDevice === false ||
-          updated.slotState?.[c ? "channelB" : "channelA"]?.isMuted
-        )
-          throw Error("DG-LAB 调整后未确认有效通道强度，已取消波形并归零");
+        // A completed adjustment can precede publication of the new level.
+        // Only resend reads. An ACK is never permission to replay a delta.
+        const started = performance.now();
+        const delays = [300, 400, 500, 800];
+        let confirmed = false;
+        for (const [i, delay] of delays.entries()) {
+          await waitFor(delay);
+          if (!valid()) throw Error("DG-LAB 操作已取消");
+          let actual;
+          try {
+            const latest = await waitFor(800, "devices.get");
+            if (!valid()) throw Error("DG-LAB 操作已取消");
+            actual = checkLevel(latest);
+          } catch (e) {
+            if (e !== timeoutError) throw e;
+          }
+          report(p, "info", "channel.readback", {
+            channel,
+            attempt: i + 1,
+            elapsed: Math.round(performance.now() - started),
+            target,
+            actual: actual ?? null,
+          });
+          if (actual === target) {
+            confirmed = true;
+            break;
+          }
+          if (actual !== undefined && actual > Math.max(level, target))
+            throw Error("DG-LAB 通道强度超出预期");
+        }
+        if (!confirmed) {
+          canRetry = true;
+          throw Error("DG-LAB 复查后仍未确认目标强度");
+        }
       }
       report(p, "info", "channel.confirmed", {
         channel: c ? "B" : "A",
@@ -212,14 +245,80 @@ export function device(
       start();
       pending[c] = null;
     } catch (e) {
-      if (pending[c] === item) {
-        pending[c] = null;
-        clear(c);
+      if (!valid()) throw e;
+      item.restoring = true;
+      // Clear and reset must be serialized. A late clear can cancel a reset.
+      try {
+        await request("device.op.clear", { s, c });
+        if (!valid()) throw e;
+        let reset = false;
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          const result = await request("device.op", {
+            s,
+            c,
+            t: 7,
+            v: 0,
+            im: true,
+          });
+          if (!valid()) throw e;
+          report(p, "info", "channel.reset", {
+            channel,
+            attempt,
+            reason: result?.reason,
+          });
+          if (
+            result?.type === 7 &&
+            result.reason === "completed" &&
+            result.slotId === s &&
+            result.channel === c
+          ) {
+            await waitFor(500);
+            if (!valid()) throw e;
+            const zero = await request("devices.get");
+            if (!valid()) throw e;
+            if (checkLevel(zero) === 0) {
+              reset = true;
+              break;
+            }
+          }
+        }
+        if (!reset) throw Error("未确认归零");
+      } catch (resetError) {
+        if (pending[c] === item) {
+          stop();
+          log("DG-LAB 未确认归零，已锁定，请在设备端确认停止");
+          throw Error("DG-LAB 未确认归零，已锁定，请在设备端确认停止");
+        }
+        throw resetError;
       }
-      throw e;
+      pending[c] = null;
+      if (canRetry && !retrying) {
+        retries[c] = {
+          id: randomUUID(),
+          op,
+          owner,
+          expires: performance.now() + 30000,
+        };
+        throw Error(e.message + "，已确认归零，30 秒内可在外设页手动重发一次");
+      }
+      throw Error(e.message + "，已确认归零");
     }
   }
+  function resend(id) {
+    const c = retries.findIndex((x) => x && x.id === id);
+    const entry = retries[c];
+    if (
+      !entry ||
+      entry.owner !== selected ||
+      performance.now() >= entry.expires
+    )
+      throw Error("重发已失效，请重新触发蓝图");
+    retries[c] = null;
+    report(selected.p, "info", "channel.resend", { channel: entry.op.channel });
+    return command(entry.op, true);
+  }
   function clear(c, zero = true) {
+    retries[c] = null;
     if (selected)
       report(selected.p, "info", "channel.clear", {
         channel: c ? "B" : "A",
@@ -270,6 +369,11 @@ export function device(
       cap,
       levels: [...levels],
       holding: holds.map(Boolean),
+      resend: retries
+        .filter(
+          (x) => x && x.owner === selected && performance.now() < x.expires,
+        )
+        .map(({ id, op }) => ({ id, ...op })),
       target: selected?.id,
       lastClose,
       links: Array.from(peers.values(), (p) => ({
@@ -307,7 +411,7 @@ export function device(
     clear(0);
     clear(1);
   }
-  function command({ channel, action, value, ms, wave }) {
+  function command({ channel, action, value, ms, wave }, retrying = false) {
     journal?.info("dg.command", {
       channel,
       action,
@@ -333,6 +437,8 @@ export function device(
       (ms !== -1 && (ms < 100 || ms > 10000))
     )
       throw Error("数值无效，持续时间须为 -1 或 100–10000 毫秒");
+    if (pending[c]?.restoring)
+      throw Error("DG-LAB 正在确认归零，本次操作未发送");
     const pulse = action === "波形";
     const combined = action === "强度与波形";
     const remaining = Math.ceil(500 - (performance.now() - last[c]));
@@ -389,13 +495,20 @@ export function device(
       );
     // Compute relative changes before retiring the previous owner. No
     // renewal may survive a later command on the same channel.
+    retries[c] = null;
     if (!pulse) last[c] = performance.now();
     const baseWave = combined && !p.ble && p.v === 4;
     if (baseWave) {
       cancelChannel(c);
       if (!target) return clear(c);
       levels[c] = 0;
-      return prepareCombined(c, target, begin);
+      return prepareCombined(
+        c,
+        target,
+        begin,
+        { channel, action, value: target, ms: d, wave },
+        retrying,
+      );
     }
     if (holds[c] || pending[c] || d === -1) clear(c);
     begin();
@@ -558,7 +671,9 @@ export function device(
       return;
     }
     if (x.t === "resp" && p === selected?.p) {
-      const task = pending.find((item) => item && item.reqId === x.reqId);
+      const task = pending.find(
+        (item) => item?.reqId && item.reqId === x.reqId,
+      );
       if (task) {
         task.resolve(x.result);
         return;
@@ -566,6 +681,16 @@ export function device(
     }
     if (x.ev === "custom.action")
       return emit({ type: "feedback", value: x.action, raw: x });
+    if (selected?.p === p && x.ev === "slots.patch") {
+      const props = x.slots?.find((slot) => slot.slotId === selected.s)?.props;
+      if (
+        (retries[0] && props?.intensityA > 0) ||
+        (retries[1] && props?.intensityB > 0)
+      ) {
+        stop();
+        log("DG-LAB 归零后收到非零上报，已锁定，请在设备端确认停止");
+      }
+    }
     if (x.ev === "devices.snapshot" || x.result?.devices) p.slots.clear();
     for (const s of x.removed || []) p.slots.delete(s);
     for (const d of x.devices ||
@@ -791,6 +916,7 @@ export function device(
   return {
     status,
     command,
+    resend,
     arm,
     stop,
     resetOutputs({ saving = false } = {}) {
@@ -871,6 +997,7 @@ export default {
         },
         "/halt": stop,
         "/devices/dg/stop": stop,
+        "/devices/dg/resend": (b) => dg.resend(b.id),
         "/rotate": () => {
           halt(true);
           dg.rotate();
